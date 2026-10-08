@@ -66,16 +66,16 @@ function ConfusablesInner({ data }: { data: AgencyData }) {
       <div className="flex flex-col gap-4">
         <PageHeader title="Spot the difference" back="/drills" />
         <Panel>
-          <ul className="flex flex-col gap-3">
+          <ul className="divide-y divide-line">
             {group.map((i) => (
-              <li key={i.id} className="flex items-baseline gap-3">
-                <span className="w-24 shrink-0 font-mono font-bold text-amber-200">{label(i)}</span>
-                <span className="text-lg text-white">{i.meaning}</span>
+              <li key={i.id} className="flex items-baseline gap-3 py-2.5">
+                <span className="w-24 shrink-0 font-mono font-semibold text-ink">{label(i)}</span>
+                <span className="text-lg text-ink">{i.meaning}</span>
               </li>
             ))}
           </ul>
         </Panel>
-        <p className="text-sm text-slate-400">Say out loud what makes each one different, then quiz yourself.</p>
+        <p className="text-sm text-muted">Say out loud what makes each one different, then quiz yourself.</p>
         <Button onClick={() => void start(group)}>Quiz me</Button>
         <Button variant="secondary" onClick={reset}>
           Pick another set
@@ -97,23 +97,19 @@ function ConfusablesInner({ data }: { data: AgencyData }) {
     <div className="flex flex-col gap-4">
       <PageHeader title="Look-alikes" back="/drills" />
       {!groups.length ? (
-        <Panel className="text-center text-slate-300">Learn a few items first. Look-alike sets appear as you learn them.</Panel>
+        <Panel className="text-muted">Learn a few items first. Look-alike sets appear as you learn them.</Panel>
       ) : (
         <>
-          <p className="text-sm text-slate-400">Weakest sets first.</p>
-          <ul className="flex flex-col gap-2">
+          <p className="text-sm text-muted">Weakest sets first.</p>
+          <ul className="divide-y divide-line rounded-md border border-line bg-surface">
             {groups.map((g) => (
               <li key={g.items.map((i) => i.id).join()}>
-                <button
-                  type="button"
-                  onClick={() => setGroup(g.items)}
-                  className="w-full rounded-2xl border border-slate-800 bg-slate-900/80 p-4 text-left hover:border-slate-600"
-                >
+                <button type="button" onClick={() => setGroup(g.items)} className="w-full px-4 py-3 text-left hover:bg-sunken">
                   <span className="flex justify-between gap-2">
-                    <span className="font-mono font-semibold text-white">{g.items.map(label).join(' · ')}</span>
-                    <span className="text-sm text-slate-400">{pct(g.recall)}</span>
+                    <span className="font-mono text-[15px] font-semibold text-ink">{g.items.map(label).join(' · ')}</span>
+                    <span className="font-mono text-xs text-muted">{pct(g.recall)}</span>
                   </span>
-                  <span className="mt-1 block truncate text-sm text-slate-400">{g.items.map((i) => i.meaning).join(' / ')}</span>
+                  <span className="mt-0.5 block truncate text-sm text-muted">{g.items.map((i) => i.meaning).join(' / ')}</span>
                 </button>
               </li>
             ))}

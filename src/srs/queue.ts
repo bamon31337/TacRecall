@@ -55,9 +55,10 @@ export function itemsIntroducedToday(cards: CardRecord[], now: Date): number {
   return new Set(cards.filter((c) => c.introducedAt.getTime() >= start).map((c) => c.itemId)).size;
 }
 
-/** The next curriculum chunk with items not yet introduced, limited to those new items. */
-export function nextChunk(deck: Deck, introduced: Set<string>): Chunk | null {
+/** The next curriculum chunk with items not yet introduced (optionally within one category), limited to those new items. */
+export function nextChunk(deck: Deck, introduced: Set<string>, categoryId?: string): Chunk | null {
   for (const chunk of deck.chunks) {
+    if (categoryId && chunk.categoryId !== categoryId) continue;
     const fresh = chunk.itemIds.filter((id) => !introduced.has(id));
     if (fresh.length) return { ...chunk, itemIds: fresh };
   }

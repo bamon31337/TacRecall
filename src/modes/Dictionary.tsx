@@ -8,7 +8,21 @@ import { normalizeNumber, normalizeText } from '../srs/grading';
 import { retrievability } from '../srs/scheduler';
 import { masteryLevel } from '../srs/stats';
 import { useAgencyData } from '../state/hooks';
-import { CategoryTag, formatDate, ItemNumber, Loading, MasteryDot, PageHeader, Panel, pct } from '../ui/components';
+import {
+  CategoryTag,
+  formatDate,
+  inputCls,
+  ItemImage,
+  ItemNumber,
+  Loading,
+  MasteryDot,
+  PageHeader,
+  Panel,
+  pct,
+  Section,
+  Segmented,
+} from '../ui/components';
+import { SpeakerIcon } from '../ui/icons';
 import { ConfusableHints, FamilyList, MnemonicEditor } from '../ui/ItemExtras';
 
 type KindFilter = 'all' | ItemKind;
@@ -46,29 +60,26 @@ export function Dictionary() {
         onChange={(e) => setQuery(e.target.value)}
         placeholder="Search number, meaning, or category"
         autoCorrect="off"
-        className="w-full rounded-xl border border-slate-700 bg-slate-800 px-4 py-3 text-white placeholder:text-slate-500 focus:border-amber-400 focus:outline-none"
+        className={inputCls}
       />
-      <div className="flex gap-2">
-        {(['all', 'signal', 'code'] as const).map((k) => (
-          <button
-            key={k}
-            type="button"
-            onClick={() => setKind(k)}
-            className={`rounded-full px-3 py-1 text-sm ${kind === k ? 'bg-amber-400 text-slate-950' : 'bg-slate-800 text-slate-300'}`}
-          >
-            {k === 'all' ? 'All' : agency.kindLabels[k].plural}
-          </button>
-        ))}
-      </div>
+      <Segmented
+        value={kind}
+        onChange={setKind}
+        options={[
+          { value: 'all', label: 'All' },
+          { value: 'signal', label: agency.kindLabels.signal.plural },
+          { value: 'code', label: agency.kindLabels.code.plural },
+        ]}
+      />
 
       {!query && (
-        <details className="rounded-2xl border border-slate-800 bg-slate-900/80 p-4">
-          <summary className="cursor-pointer font-semibold text-amber-300">Rules to remember</summary>
+        <details className="rounded-md border border-line bg-surface px-4 py-3">
+          <summary className="cursor-pointer text-[15px] font-semibold text-ink">Rules to remember</summary>
           <div className="mt-3 flex flex-col gap-3">
             {deck.lessons.map((l) => (
               <div key={l.id}>
-                <p className="font-semibold text-white">{l.title}</p>
-                <ul className="mt-1 list-disc space-y-1 pl-5 text-sm text-slate-300">
+                <p className="font-semibold text-ink">{l.title}</p>
+                <ul className="mt-1 list-disc space-y-1 pl-5 text-sm text-muted">
                   {l.body.map((b) => (
                     <li key={b}>{b}</li>
                   ))}
@@ -79,19 +90,19 @@ export function Dictionary() {
         </details>
       )}
 
-      <ul className="divide-y divide-slate-800 rounded-2xl border border-slate-800 bg-slate-900/80">
+      <ul className="divide-y divide-line rounded-md border border-line bg-surface">
         {results.map((item) => (
           <li key={item.id}>
-            <Link to={`/lookup/${encodeURIComponent(item.id)}`} className="flex items-center gap-3 px-4 py-3 hover:bg-slate-800/60">
+            <Link to={`/lookup/${encodeURIComponent(item.id)}`} className="flex items-center gap-3 px-4 py-2.5 hover:bg-sunken">
               <span className="w-32 shrink-0">
                 <ItemNumber item={item} agency={agency} />
               </span>
-              <span className="flex-1 text-slate-200">{item.meaning}</span>
+              <span className="flex-1 text-[15px] text-ink">{item.meaning}</span>
               <MasteryDot level={masteryLevel(item, cards)} />
             </Link>
           </li>
         ))}
-        {!results.length && <li className="px-4 py-6 text-center text-slate-500">No matches.</li>}
+        {!results.length && <li className="px-4 py-6 text-center text-muted">No matches.</li>}
       </ul>
     </div>
   );
@@ -121,38 +132,40 @@ export function DictionaryItem() {
   const label = agency.kindLabels[item.kind].singular;
 
   return (
-    <div className="flex flex-col gap-4">
+    <div className="flex flex-col gap-5">
       <PageHeader title={`${label} ${item.number}`} back="/lookup" />
-      <Panel className="flex flex-col gap-3">
+      <Panel className="flex flex-col gap-4">
+        <ItemImage item={item} agency={agency} show={settings.showImages} />
         <div className="flex items-start justify-between">
           <ItemNumber item={item} agency={agency} size="xl" />
           {speechSupported() && (
             <button
               type="button"
               aria-label="Hear it"
-              className="rounded-lg px-2 py-1 text-xl text-slate-400 hover:text-white"
+              className="p-2 text-muted hover:text-ink"
               onClick={() => void speak(`${label} ${speakableNumber(item.number)}. ${speakableMeaning(item.meaning)}`, settings.speechRate)}
             >
-              🔊
+              <SpeakerIcon size={22} />
             </button>
           )}
         </div>
-        <p className="text-2xl font-semibold text-white">{item.meaning}</p>
-        <CategoryTag item={item} deck={deck} />
+        <div>
+          <p className="text-2xl leading-tight font-semibold text-ink">{item.meaning}</p>
+          <CategoryTag item={item} deck={deck} />
+        </div>
         <MasteryDot level={masteryLevel(item, cards)} showLabel />
         <FamilyList item={item} deck={deck} agency={agency} />
         <ConfusableHints item={item} deck={deck} agency={agency} />
         <MnemonicEditor key={item.id} item={item} value={mnemonics.get(item.id)} />
       </Panel>
-      <Panel>
-        <h2 className="mb-2 font-semibold text-white">Your progress</h2>
-        <ul className="space-y-2 text-sm">
+      <Section title="Your progress">
+        <ul className="divide-y divide-line text-sm">
           {DIRECTIONS.map((d) => {
             const c = cards.get(cardId(item.id, d));
             return (
-              <li key={d} className="flex justify-between gap-2 text-slate-300">
-                <span>{d === 'forward' ? `${item.number} → meaning` : `Meaning → ${item.number}`}</span>
-                <span className="text-right text-slate-400">
+              <li key={d} className="flex justify-between gap-3 py-2">
+                <span className="text-ink">{d === 'forward' ? `${item.number} → meaning` : `Meaning → ${item.number}`}</span>
+                <span className="text-right text-muted">
                   {c
                     ? `${STATE_LABEL[c.fsrs.state]} · ${pct(retrievability(c.fsrs, now))} recall · next ${formatDate(c.fsrs.due)}`
                     : 'Not learned yet'}
@@ -161,7 +174,7 @@ export function DictionaryItem() {
             );
           })}
         </ul>
-      </Panel>
+      </Section>
     </div>
   );
 }

@@ -1,8 +1,68 @@
 @import "tailwindcss";
 
+/*
+ * Palette: a printed field reference card. Warm paper, black ink, one safety-orange accent.
+ * Screens use the semantic names (bg-paper, text-ink, border-line ...) so dark mode is just a variable swap.
+ */
 :root {
-  color-scheme: dark;
+  --paper: #f2eee4;
+  --surface: #fbf9f4;
+  --sunken: #e7e2d5;
+  --ink: #1b1d1f;
+  --muted: #5a5d60;
+  --faint: #8b8d8f;
+  --line: #d3cdbd;
+  --accent: #d9480f;
+  --accent-soft: #fbe3d6;
+  --on-accent: #ffffff;
+  --good: #2b6e45;
+  --good-soft: #dcebdc;
+  --warn: #a86a00;
+  --bad: #b3261e;
+  --bad-soft: #f6dcd8;
+  color-scheme: light;
   -webkit-tap-highlight-color: transparent;
+}
+
+@media (prefers-color-scheme: dark) {
+  :root {
+    --paper: #131415;
+    --surface: #1b1c1e;
+    --sunken: #242628;
+    --ink: #ebe7de;
+    --muted: #a5a39e;
+    --faint: #6f6e6b;
+    --line: #313336;
+    --accent: #ff7a33;
+    --accent-soft: #3a2216;
+    --on-accent: #160b05;
+    --good: #6fbf8b;
+    --good-soft: #1b2e22;
+    --warn: #e0a640;
+    --bad: #f08176;
+    --bad-soft: #351b19;
+    color-scheme: dark;
+  }
+}
+
+@theme inline {
+  --color-paper: var(--paper);
+  --color-surface: var(--surface);
+  --color-sunken: var(--sunken);
+  --color-ink: var(--ink);
+  --color-muted: var(--muted);
+  --color-faint: var(--faint);
+  --color-line: var(--line);
+  --color-accent: var(--accent);
+  --color-accent-soft: var(--accent-soft);
+  --color-on-accent: var(--on-accent);
+  --color-good: var(--good);
+  --color-good-soft: var(--good-soft);
+  --color-warn: var(--warn);
+  --color-bad: var(--bad);
+  --color-bad-soft: var(--bad-soft);
+  --font-sans: ui-sans-serif, -apple-system, "SF Pro Text", "Helvetica Neue", Arial, sans-serif;
+  --font-mono: ui-monospace, "SF Mono", Menlo, Consolas, monospace;
 }
 
 html,
@@ -13,8 +73,11 @@ body,
 
 body {
   margin: 0;
-  font-family: ui-sans-serif, system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+  background: var(--paper);
+  color: var(--ink);
+  font-family: var(--font-sans);
   overscroll-behavior-y: none;
+  font-feature-settings: "tnum" 1;
 }
 
 /* iOS zooms into inputs smaller than 16px. */
@@ -30,4 +93,13 @@ textarea {
 
 .pb-safe {
   padding-bottom: env(safe-area-inset-bottom);
+}
+
+/* Small uppercase section label, used in place of bold headings. */
+.label {
+  font-size: 11px;
+  font-weight: 600;
+  letter-spacing: 0.12em;
+  text-transform: uppercase;
+  color: var(--muted);
 }

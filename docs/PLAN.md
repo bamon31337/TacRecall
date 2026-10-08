@@ -4,7 +4,7 @@ Reference design for the app. The living state of the project (current phase, de
 
 ## 1. Scope
 - Users: one learner, possibly shared with a few classmates. No accounts and no backend.
-- Content: BSSA (Buckeye State Sheriffs Association) signals and codes from `bssa/signals_codes.json`.
+- Content: BSSA (Buckeye State Sheriffs Association) signals and codes from `src/agencies/bssa/signals_codes.json`.
 - Test format: the test may ask in either direction (number to meaning, or meaning to number), so the app trains both.
 - Exam date: set by the learner in the app. The scheduler uses it.
 - Platform: an installable web app (PWA) that works offline on phones and laptops. The main target is an iPhone, using Safari and installed to the home screen, so design and testing focus on iOS Safari first.
@@ -29,7 +29,7 @@ Reference design for the app. The living state of the project (current phase, de
 4. **Elaboration and generation:** each card has a mnemonic field the learner writes himself. Items are chunked by family and category.
 5. **Immediate corrective feedback** after every miss.
 6. **Desirable difficulty:** new cards use multiple choice (recognition). Cards move to typed answers (production) as they stabilize.
-7. **Dual coding:** each category gets an icon, and prompts can optionally be spoken with text-to-speech.
+7. **Dual coding:** each item can show a picture of what it means (toggleable), and prompts can optionally be spoken with text-to-speech.
 
 All modes write to the same memory model, so the learner can use whichever modes he likes without losing progress tracking. The modes give variety. They are not meant to match a "learning style", because research does not support style matching (Pashler et al., 2008).
 
@@ -69,7 +69,7 @@ flowchart TD
   - `decks` (the signals and codes sources, each with its `kind`)
   - optional agency-specific lessons, such as the odd/even rule
   - optional manual overrides for categories, families, and confusables
-- Each agency's raw data stays in its own folder (`bssa/`). Agency-specific adapters normalize it into a shared `Item` shape.
+- Each agency is one self-contained folder, `src/agencies/<id>/`, holding its raw data (`signals_codes.json`), its adapter (`index.ts`), and its images (`images/`). The adapter normalizes the data into a shared `Item` shape. Adding an agency means adding a folder and one line in the registry.
 - Every ID is namespaced by agency, for example `bssa:signal:7A` for an item and `bssa:signal:7A:forward` for a card. Progress data from two agencies can never collide.
 - Settings store `activeAgencyId`, which defaults to `bssa`. All screens read from the active agency. None of them hardcode BSSA.
 
@@ -90,7 +90,7 @@ flowchart TD
 - Deploy to GitHub Pages.
 
 ### Layout
-- `src/agencies/`: the registry, plus `bssa/` with the adapter, category, family, and confusable overrides, and lessons.
+- `src/agencies/`: the registry, plus `bssa/` with the raw data, the adapter, category, family, and confusable overrides, lessons, and images.
 - `src/data/`: shared `Item` and `Card` types and the normalization helpers.
 - `src/srs/`: the FSRS wrapper, queue builder, exam-date logic, and grading.
 - `src/modes/`: Learn, Review, Confusables, SpeedDrill, Audio, and Dictionary.

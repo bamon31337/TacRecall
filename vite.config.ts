@@ -22,8 +22,8 @@ export default defineConfig({
         name: 'TacRecall',
         short_name: 'TacRecall',
         description: 'Learn your agency signals and codes with spaced repetition.',
-        theme_color: '#0f172a',
-        background_color: '#0f172a',
+        theme_color: '#131415',
+        background_color: '#131415',
         display: 'standalone',
         orientation: 'portrait',
         start_url: '.',
@@ -35,7 +35,15 @@ export default defineConfig({
         ],
       },
       workbox: {
+        // Item pictures are left out of the install download and cached the first time each one is shown.
         globPatterns: ['**/*.{js,css,html,svg,png,json,webmanifest}'],
+        runtimeCaching: [
+          {
+            urlPattern: ({ url }) => url.pathname.endsWith('.webp'),
+            handler: 'CacheFirst',
+            options: { cacheName: 'item-images', expiration: { maxEntries: 400 } },
+          },
+        ],
       },
     }),
   ],

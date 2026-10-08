@@ -2,21 +2,40 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 import { squelch, startStatic, stopStatic, type StaticLevel } from '../audio/radio';
 import { promptSpeech, speak, speechSupported, stopSpeaking } from '../audio/speech';
 import type { Item } from '../data/types';
-import { parseCardId } from '../data/types';
+import { hasCrossKindTwin, parseCardId } from '../data/types';
 import { gradeMeaning, gradeNumber } from '../srs/grading';
 import { buildQuestion, type Question } from '../srs/questions';
 import { comesBackSoon, requeue } from '../srs/queue';
 import { chooseFormat, ratingFor } from '../srs/scheduler';
-import type { AnswerFormat, CardRecord, Outcome, StudyMode } from '../srs/types';
+import type { CardRecord, Outcome, StudyMode } from '../srs/types';
 import type { AgencyData } from '../state/hooks';
 import { recordAnswer } from '../state/progress';
-import { Button, CategoryTag, ItemNumber, KindBadge } from '../ui/components';
+import { Button, CategoryTag, inputCls, ItemImage, ItemNumber, KindBadge } from '../ui/components';
+import { RadioIcon, SpeakerIcon } from '../ui/icons';
 import { ConfusableHints, MnemonicEditor } from '../ui/ItemExtras';
+
+export interface QuestionResult {
+  itemId: string;
+  cardId: string;
+  correct: boolean;
+}
 
 export interface SessionSummary {
   answered: number;
   correct: number;
   missedItemIds: string[];
+  results: QuestionResult[];
+}
+
+export function emptySummary(): SessionSummary {
+  return { answered: 0, correct: 0, missedItemIds: [], results: [] };
+}
+
+export function addResult(s: SessionSummary, r: QuestionResult): void {
+  s.answered++;
+  s.results.push(r);
+  if (r.correct) s.correct++;
+  else if (!s.missedItemIds.includes(r.itemId)) s.missedItemIds.push(r.itemId);
 }
 
 export interface AnswerEvent {
@@ -28,11 +47,13 @@ interface Props {
   data: AgencyData;
   initialQueue: string[];
   mode: StudyMode;
-  forceFormat?: AnswerFormat;
+  forceFormat?: 'choice' | 'typed';
   /** Restricts multiple-choice distractors to these items. */
   pool?: Item[];
   /** Put cards with short learning steps back into the session (off for drills with repeated queues). */
   requeueLearning?: boolean;
+  /** When false, answers on items not yet learned are scored but don't create or schedule cards. */
+  recordUnlearned?: boolean;
   /** Audio mode: the prompt is heard, not shown, until answered. */
   audio?: { staticLevel: StaticLevel; rate: number };
   /** Speed drill: per-question time limit and automatic advance. */
@@ -56,13 +77,14 @@ export function QuizRunner({
   forceFormat,
   pool,
   requeueLearning = true,
+  recordUnlearned = true,
   audio,
   questionTimeMs,
   stopped = false,
   onAnswer,
   onFinish,
 }: Props) {
-  const { deck, agency, settings } = data;
+  const { deck, agency, settings, mnemonics } = data;
   const speed = questionTimeMs !== undefined;
   // Read through a ref so saving an answer doesn't rebuild (and reshuffle) the visible question.
   const cardsRef = useRef(data.cards);
@@ -84,13 +106,13 @@ export function QuizRunner({
   const [question, setQuestion] = useState<Question | null>(() => (initialQueue[0] ? makeQuestion(initialQueue[0]) : null));
   const [pending, setPending] = useState<Pending | null>(null);
   const [overridden, setOverridden] = useState(false);
+  const [peeked, setPeeked] = useState(false);
   const [typed, setTyped] = useState('');
   const [busy, setBusy] = useState(false);
   const shownAt = useRef(performance.now());
-  const summary = useRef<SessionSummary>({ answered: 0, correct: 0, missedItemIds: [] });
+  const summary = useRef<SessionSummary>(emptySummary());
   const inputRef = useRef<HTMLInputElement>(null);
 
-  const kindLabel = question ? agency.kindLabels[question.item.kind].singular : '';
   const promptHidden = !!audio && !pending;
 
   const playPrompt = useCallback(async () => {
@@ -111,6 +133,7 @@ export function QuizRunner({
     if (!question) return;
     shownAt.current = performance.now();
     setTyped('');
+    setPeeked(false);
     if (audio || settings.speakPrompts) void playPrompt();
     if (question.format === 'typed') setTimeout(() => inputRef.current?.focus(), 50);
     return () => {
@@ -125,22 +148,33 @@ export function QuizRunner({
       if (!question || busy) return;
       setBusy(true);
       const correct = p.outcome !== 'wrong' || override;
-      const grade = ratingFor({ outcome: p.outcome, format: question.format, direction: question.direction, ms: p.ms, overridden: override });
-      const updated = await recordAnswer({
-        item: question.item,
-        direction: question.direction,
-        grade,
-        outcome: override ? 'close' : p.outcome,
-        format: question.format,
-        mode,
-        ms: p.ms,
-      });
-      savedRef.current.set(updated.id, updated);
-      summary.current.answered++;
-      if (correct) summary.current.correct++;
-      else if (!summary.current.missedItemIds.includes(question.item.id)) summary.current.missedItemIds.push(question.item.id);
+      const known = savedRef.current.has(question.cardId) || cardsRef.current.has(question.cardId);
+      let updated: CardRecord | null = null;
+      if (recordUnlearned || known) {
+        const grade = ratingFor({
+          outcome: p.outcome,
+          format: question.format,
+          direction: question.direction,
+          ms: p.ms,
+          overridden: override,
+          usedHint: peeked,
+        });
+        updated = await recordAnswer({
+          item: question.item,
+          direction: question.direction,
+          grade,
+          outcome: override ? 'close' : p.outcome,
+          format: question.format,
+          mode,
+          ms: p.ms,
+        });
+        savedRef.current.set(updated.id, updated);
+      }
+      addResult(summary.current, { itemId: question.item.id, cardId: question.cardId, correct });
 
-      const next = requeueLearning ? requeue(queue, question.cardId, comesBackSoon(updated, new Date())) : queue.slice(1);
+      const next = requeueLearning
+        ? requeue(queue, question.cardId, updated !== null && comesBackSoon(updated, new Date()))
+        : queue.slice(1);
       setQueue(next);
       setPending(null);
       setOverridden(false);
@@ -152,7 +186,7 @@ export function QuizRunner({
         setQuestion(makeQuestion(next[0]));
       }
     },
-    [question, busy, mode, requeueLearning, queue, onFinish, makeQuestion],
+    [question, busy, recordUnlearned, peeked, mode, requeueLearning, queue, onFinish, makeQuestion],
   );
 
   const submit = useCallback(
@@ -178,6 +212,10 @@ export function QuizRunner({
 
   if (!question) return null;
   const { item, direction } = question;
+  // The kind is only shown when the meaning alone can't tell you which list to answer from.
+  const showKind = hasCrossKindTwin(deck, item);
+  const hook = mnemonics.get(item.id);
+  const canPeek = settings.hookDisplay === 'hint' && !!hook && !pending && !speed && !promptHidden;
 
   const submitTyped = () => {
     if (pending) return;
@@ -185,67 +223,75 @@ export function QuizRunner({
     submit(outcome, typed);
   };
 
-  const remaining = queue.length;
-
   return (
     <div className="flex flex-col gap-4">
       {!speed && (
-        <div className="flex items-center justify-between text-sm text-slate-400">
-          <span>{remaining} to go</span>
+        <div className="flex items-center justify-between font-mono text-xs text-muted">
+          <span>{queue.length} to go</span>
           <span>
             {summary.current.correct}/{summary.current.answered} correct
           </span>
         </div>
       )}
 
-      <div className="rounded-2xl border border-slate-800 bg-slate-900 p-5 text-center">
+      <div className="rounded-md border border-line bg-surface px-5 py-6 text-center">
         {promptHidden ? (
-          <div className="flex flex-col items-center gap-3 py-4">
-            <span className="text-5xl" aria-hidden>
-              📻
-            </span>
-            <p className="text-slate-300">
-              {direction === 'forward' ? `Listen for the ${kindLabel.toLowerCase()} number.` : `Listen, then pick the ${kindLabel.toLowerCase()}.`}
-            </p>
+          <div className="flex flex-col items-center gap-3 py-2">
+            <RadioIcon size={40} className="text-muted" />
+            <p className="text-muted">{direction === 'forward' ? 'Listen for the number.' : 'Listen, then pick the number.'}</p>
             <Button variant="secondary" onClick={() => void playPrompt()}>
               Replay
             </Button>
           </div>
         ) : direction === 'forward' ? (
-          <div className="flex flex-col items-center gap-2 py-2">
-            <ItemNumber item={item} agency={agency} size="xl" />
-            <p className="text-slate-400">What does it mean?</p>
+          <div className="flex flex-col items-center gap-2">
+            {showKind && <KindBadge item={item} agency={agency} />}
+            <span className="font-mono text-7xl font-semibold tracking-tight text-ink">{item.number}</span>
+            <p className="label mt-1">What does it mean?</p>
           </div>
         ) : (
-          <div className="flex flex-col items-center gap-3 py-2">
-            <KindBadge item={item} agency={agency} />
-            <p className="text-2xl font-semibold text-white">{item.meaning}</p>
-            <p className="text-slate-400">Which {kindLabel.toLowerCase()} is this?</p>
+          <div className="flex flex-col items-center gap-3">
+            <ItemImage item={item} agency={agency} show={settings.showImages} className="mx-auto w-full max-w-[260px]" />
+            {showKind && <KindBadge item={item} agency={agency} />}
+            <p className="text-[26px] leading-tight font-semibold text-ink">{item.meaning}</p>
+            <p className="label">What's the number?</p>
           </div>
         )}
         {!audio && speechSupported() && !pending && (
-          <button type="button" onClick={() => void playPrompt()} className="mt-2 text-sm text-slate-500 hover:text-slate-300">
-            🔊 Hear it
+          <button type="button" onClick={() => void playPrompt()} className="mt-3 inline-flex items-center gap-1.5 text-sm text-muted hover:text-ink">
+            <SpeakerIcon size={16} /> Hear it
           </button>
         )}
       </div>
+
+      {canPeek &&
+        (peeked ? (
+          <div className="rounded-md border border-dashed border-line bg-paper p-3 text-[15px]">
+            <span className="label mb-1 block">Your memory hook</span>
+            {hook}
+          </div>
+        ) : (
+          <button type="button" className="self-center text-sm font-semibold text-accent" onClick={() => setPeeked(true)}>
+            Show my memory hook
+          </button>
+        ))}
 
       {question.format === 'choice' ? (
         <div className={`grid gap-2 ${direction === 'reverse' ? 'grid-cols-2' : 'grid-cols-1'}`}>
           {question.options.map((o) => {
             const chosen = pending?.given === o.id;
-            let cls = 'border-slate-700 bg-slate-800 text-slate-100';
-            if (pending && o.correct) cls = 'border-emerald-500 bg-emerald-900/50 text-emerald-100';
-            else if (pending && chosen) cls = 'border-rose-500 bg-rose-900/50 text-rose-100';
-            else if (pending) cls = 'border-slate-800 bg-slate-900 text-slate-500';
+            let cls = 'border-line bg-surface text-ink hover:border-muted';
+            if (pending && o.correct) cls = 'border-good bg-good-soft text-ink';
+            else if (pending && chosen) cls = 'border-bad bg-bad-soft text-ink';
+            else if (pending) cls = 'border-line bg-surface text-faint';
             return (
               <button
                 key={o.id}
                 type="button"
                 disabled={!!pending || stopped}
                 onClick={() => submit(o.correct ? 'correct' : 'wrong', o.id)}
-                className={`rounded-xl border px-4 py-4 font-medium transition active:scale-[0.98] ${cls} ${
-                  direction === 'reverse' ? 'text-center font-mono text-2xl' : 'text-left'
+                className={`rounded-md border px-4 py-3.5 transition active:translate-y-px ${cls} ${
+                  direction === 'reverse' ? 'text-center font-mono text-2xl font-semibold' : 'text-left text-[16px]'
                 }`}
               >
                 {o.label}
@@ -266,13 +312,13 @@ export function QuizRunner({
             value={typed}
             onChange={(e) => setTyped(e.target.value)}
             disabled={!!pending || stopped}
-            placeholder={direction === 'forward' ? 'Type the meaning' : `Type the ${kindLabel.toLowerCase()} number`}
+            placeholder={direction === 'forward' ? 'Type the meaning' : 'Type the number'}
             autoCapitalize={direction === 'reverse' ? 'characters' : 'none'}
             autoCorrect="off"
             autoComplete="off"
             spellCheck={false}
             enterKeyHint="done"
-            className="w-full rounded-xl border border-slate-700 bg-slate-800 px-4 py-4 text-lg text-white placeholder:text-slate-500 focus:border-amber-400 focus:outline-none disabled:opacity-70"
+            className={`${inputCls} py-4 text-lg ${direction === 'reverse' ? 'font-mono' : ''}`}
           />
           {!pending && (
             <div className="grid grid-cols-2 gap-2">
@@ -285,6 +331,10 @@ export function QuizRunner({
             </div>
           )}
         </form>
+      )}
+
+      {pending && !speed && peeked && pending.outcome !== 'wrong' && (
+        <p className="text-center text-xs text-muted">You used your hook, so this counts as a harder recall.</p>
       )}
 
       {pending && !speed && (
@@ -300,9 +350,11 @@ export function QuizRunner({
       )}
 
       {pending && speed && (
-        <div className={`rounded-xl p-3 text-center font-semibold ${pending.outcome === 'wrong' ? 'bg-rose-900/60 text-rose-100' : 'bg-emerald-900/60 text-emerald-100'}`}>
+        <div
+          className={`rounded-md border p-3 text-center font-semibold ${pending.outcome === 'wrong' ? 'border-bad bg-bad-soft' : 'border-good bg-good-soft'}`}
+        >
           {pending.outcome === 'wrong'
-            ? `${pending.timedOut ? 'Time! ' : ''}${kindLabel} ${item.number} = ${item.meaning}`
+            ? `${pending.timedOut ? 'Time. ' : ''}${agency.kindLabels[item.kind].singular} ${item.number} = ${item.meaning}`
             : 'Correct'}
         </div>
       )}
@@ -327,7 +379,7 @@ function Feedback({
   onContinue: () => void;
   busy: boolean;
 }) {
-  const { deck, agency, mnemonics } = data;
+  const { deck, agency, mnemonics, settings } = data;
   const { item } = question;
   const wrong = pending.outcome === 'wrong' && !overridden;
   const continueRef = useRef<HTMLButtonElement>(null);
@@ -336,24 +388,25 @@ function Feedback({
     continueRef.current?.focus({ preventScroll: true });
     boxRef.current?.scrollIntoView({ behavior: 'smooth', block: 'start' });
   }, []);
+  const hasImage = settings.showImages && !!agency.imageFor(item);
 
   return (
-    <div
-      ref={boxRef}
-      className={`flex scroll-mt-4 flex-col gap-3 rounded-2xl border p-4 ${wrong ? 'border-rose-800 bg-rose-950/40' : 'border-emerald-800 bg-emerald-950/40'}`}
-    >
-      <p className={`text-lg font-bold ${wrong ? 'text-rose-200' : 'text-emerald-200'}`}>
+    <div ref={boxRef} className={`flex scroll-mt-4 flex-col gap-3 rounded-md border-l-4 bg-surface p-4 ${wrong ? 'border-bad' : 'border-good'}`}>
+      <p className={`text-lg font-bold ${wrong ? 'text-bad' : 'text-good'}`}>
         {wrong ? 'Not quite' : pending.outcome === 'close' || overridden ? 'Close enough' : 'Correct'}
       </p>
       {question.format === 'typed' && pending.given && pending.outcome !== 'correct' && (
-        <p className="text-sm text-slate-300">
-          You typed: <span className="font-medium text-white">{pending.given}</span>
+        <p className="text-sm text-muted">
+          You typed: <span className="font-medium text-ink">{pending.given}</span>
         </p>
       )}
-      <div className="rounded-lg bg-slate-900/70 p-3">
-        <ItemNumber item={item} agency={agency} />
-        <p className="mt-1 text-lg font-semibold text-white">{item.meaning}</p>
-        <CategoryTag item={item} deck={deck} />
+      <div className={`flex gap-3 ${hasImage ? 'items-start' : ''}`}>
+        {hasImage && <ItemImage item={item} agency={agency} show className="w-28 shrink-0" />}
+        <div className="min-w-0">
+          <ItemNumber item={item} agency={agency} />
+          <p className="mt-0.5 text-lg leading-snug font-semibold text-ink">{item.meaning}</p>
+          <CategoryTag item={item} deck={deck} />
+        </div>
       </div>
       <div className="flex gap-2">
         {question.format === 'typed' && pending.outcome === 'wrong' && pending.given && !overridden && (
@@ -366,7 +419,7 @@ function Feedback({
         </Button>
       </div>
       {(wrong || pending.outcome === 'close') && <ConfusableHints item={item} deck={deck} agency={agency} />}
-      <MnemonicEditor key={item.id} item={item} value={mnemonics.get(item.id)} compact />
+      {settings.hookDisplay !== 'off' && <MnemonicEditor key={item.id} item={item} value={mnemonics.get(item.id)} compact />}
     </div>
   );
 }

@@ -1,9 +1,9 @@
 import type { Card as FsrsCard, Rating } from 'ts-fsrs';
 import type { Direction } from '../data/types';
 
-export type AnswerFormat = 'choice' | 'typed';
+export type AnswerFormat = 'choice' | 'typed' | 'match';
 export type Outcome = 'correct' | 'close' | 'wrong';
-export type StudyMode = 'review' | 'learn' | 'weak' | 'confusables' | 'speed' | 'audio';
+export type StudyMode = 'review' | 'learn' | 'weak' | 'confusables' | 'speed' | 'audio' | 'test';
 
 export interface CardRecord {
   /** `${itemId}:${direction}` */

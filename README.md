@@ -11,7 +11,15 @@ It runs entirely in the browser and works offline once installed. All progress i
 - **Small chunks.** New items come in groups of up to 5, with letter variants (28, 28A, 28B, ...) kept together.
 - **Look-alike training.** Easily confused items (7 / 7A / 11 / 11A, 33 / 35 / 37, 53 / 76, ...) are drilled side by side.
 - **Desirable difficulty.** Multiple choice while an item is new, then typed answers once you know it.
-- **Several ways in.** Memory hooks you write yourself, category icons, read-aloud, a radio ear-training drill with optional static, and a timed speed drill that unlocks once a category is solid.
+- **Several ways in.** Memory hooks you write yourself, a picture for every item, read-aloud, a radio ear-training drill with optional static, and a timed speed drill that unlocks once a category is solid.
+
+## Learn, Review and tests
+
+- **Learn** introduces items you haven't seen yet, a few at a time, then quizzes you on just those. You can take the suggested next set, pick a category, or flip through flashcards (which don't affect your schedule).
+- **Review** brings back items you've already learned when the scheduler says you're about to forget them. "Ready now" is what's waiting; "later today" counts items from today's lessons that come back after a short gap, so that number grows as you learn more.
+- **Tests** (from either page) check how much you know. Choose the scope (everything, signals, codes, or chosen categories), the direction (given the number or given the meaning), the question type (multiple choice, typing, matching or audio) and the length. Answers on items you've learned update your schedule. Items you haven't learned yet only count toward the score.
+
+Pictures and memory hooks can each be turned off (**Settings → Pictures and hooks**, also shown on the Learn and Review pages). Hooks can show after you answer, as a hint you can peek at (which counts as a harder recall), or not at all. Pictures are never shown on "what does this number mean?" questions, since they would give the answer away.
 
 ## Using it on an iPhone
 
@@ -41,7 +49,19 @@ Project docs:
 - `docs/PROJECT_STATUS.md`: current phase, checklists, decision log and session log. Read this first when resuming work.
 - `AGENTS.md`: conventions for AI-assisted sessions.
 
-The deck is built from `bssa/signals_codes.json`. The code is structured so other agencies could be added under `src/agencies/`, but only BSSA is supported.
+Each agency is a self-contained folder under `src/agencies/<id>/` with its data file (`signals_codes.json`), its pictures (`images/`) and an adapter (`index.ts`) registered in `src/agencies/registry.ts`. Only BSSA ships today.
+
+### Pictures
+
+The pictures are AI-generated, compressed to 480×360 WebP (about 14 KB each, 1.7 MB for all 121). They aren't bundled into the offline install; each one downloads the first time it's shown and is then cached. **Settings → Save all pictures for offline** fetches them all at once.
+
+To use your own pictures, name each file after its item (`signal-7A.jpg`, `code-28B.png`; jpg, png, webp, avif and tiff all work), put them in a folder, and run:
+
+```sh
+npm run images -- bssa ~/path/to/folder
+```
+
+Each file is cropped, resized and compressed, and replaces the picture for that item. You can replace just a few; items without a new file keep their current picture. The deck test (`npm test`) checks that every item still has a picture.
 
 ## Deploying
 

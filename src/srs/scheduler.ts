@@ -59,13 +59,15 @@ export function retrievability(card: FsrsCard, at: Date): number {
 
 /** Time thresholds (ms) for a correct answer: faster than `easy` is Easy, slower than `hard` is Hard. */
 function thresholds(format: AnswerFormat, direction: Direction): { easy: number; hard: number } {
+  // A matching board has no per-item answer time.
+  if (format === 'match') return { easy: 0, hard: Infinity };
   if (format === 'choice') return { easy: 0, hard: 10_000 };
   return direction === 'reverse' ? { easy: 4_000, hard: 12_000 } : { easy: 8_000, hard: 20_000 };
 }
 
 /**
  * Converts an objectively graded answer into an FSRS rating.
- * Multiple choice can never earn Easy, and a near-miss or a self-override never earns more than Hard.
+ * Multiple choice can never earn Easy, and a near-miss, a self-override, or peeking at the memory hook never earns more than Hard.
  */
 export function ratingFor(opts: {
   outcome: Outcome;
@@ -73,10 +75,11 @@ export function ratingFor(opts: {
   direction: Direction;
   ms: number;
   overridden?: boolean;
+  usedHint?: boolean;
 }): Grade {
-  const { outcome, format, direction, ms, overridden } = opts;
+  const { outcome, format, direction, ms, overridden, usedHint } = opts;
   if (outcome === 'wrong' && !overridden) return Rating.Again;
-  if (overridden || outcome === 'close') return Rating.Hard;
+  if (overridden || usedHint || outcome === 'close') return Rating.Hard;
   const t = thresholds(format, direction);
   if (ms > t.hard) return Rating.Hard;
   if (t.easy > 0 && ms < t.easy) return Rating.Easy;
@@ -84,7 +87,7 @@ export function ratingFor(opts: {
 }
 
 /** New and shaky cards are asked as multiple choice; stable cards require typing. */
-export function chooseFormat(card: FsrsCard | undefined, preference: 'auto' | 'choice' | 'typed'): AnswerFormat {
+export function chooseFormat(card: FsrsCard | undefined, preference: 'auto' | 'choice' | 'typed'): 'choice' | 'typed' {
   if (preference !== 'auto') return preference;
   if (!card || card.state !== State.Review || card.stability < 2) return 'choice';
   return 'typed';

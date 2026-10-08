@@ -63,6 +63,11 @@ describe('BSSA deck', () => {
     }
   });
 
+  it('has a picture for every item', () => {
+    const missing = deck.items.filter((i) => !AGENCIES[0].imageFor(i)).map((i) => i.id);
+    expect(missing).toEqual([]);
+  });
+
   it('keeps chunks small unless a single family is larger', () => {
     for (const chunk of deck.chunks) {
       const fams = new Set(chunk.itemIds.map((id) => deck.itemsById.get(id)!.familyId));

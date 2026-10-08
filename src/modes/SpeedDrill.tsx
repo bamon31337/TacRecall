@@ -5,7 +5,8 @@ import { interleave } from '../srs/queue';
 import { itemCards, itemRecall, speedDrillUnlocked } from '../srs/stats';
 import { useAgencyData, type AgencyData } from '../state/hooks';
 import { loadSettings, updateSettings } from '../state/settings';
-import { Button, LinkButton, Loading, PageHeader, Panel, pct, ProgressBar } from '../ui/components';
+import { Button, inputCls, LinkButton, Loading, PageHeader, Panel, pct, ProgressBar, Section, Segmented } from '../ui/components';
+import { CheckIcon, CrossIcon, LockIcon, UnlockIcon } from '../ui/icons';
 import { QuizRunner } from './QuizRunner';
 
 const ROUND_MS = 60_000;
@@ -68,19 +69,19 @@ function SpeedInner({ data }: { data: AgencyData }) {
     <div className="flex flex-col gap-4">
       <PageHeader title="Speed drill" back="/drills" />
       {result && (
-        <Panel className="text-center">
-          <p className="text-4xl" aria-hidden>
-            {result.isBest ? '🏆' : '⏱️'}
+        <Panel>
+          <p className="label">{result.isBest ? 'New personal best' : 'Round over'}</p>
+          <p className="mt-1 flex items-baseline gap-3">
+            <span className="font-mono text-5xl font-semibold text-ink">{result.score}</span>
+            <span className="text-muted">correct{result.isBest ? '' : `, best ${result.best}`}</span>
           </p>
-          <p className="mt-2 text-2xl font-bold text-white">{result.score} correct</p>
-          <p className="text-slate-400">{result.isBest ? 'New personal best!' : `Best: ${result.best}`}</p>
         </Panel>
       )}
 
       {unlocked.length === 0 ? (
         <Panel>
-          <p className="font-semibold text-white">No categories unlocked yet</p>
-          <p className="mt-1 text-sm text-slate-400">
+          <p className="font-semibold text-ink">No categories unlocked yet</p>
+          <p className="mt-1 text-sm text-muted">
             A category unlocks when all of its items have graduated from learning and your predicted recall is at least 85%. Speed only
             helps once answers are accurate.
           </p>
@@ -88,47 +89,32 @@ function SpeedInner({ data }: { data: AgencyData }) {
       ) : (
         <Panel className="flex flex-col gap-4">
           <label className="block">
-            <span className="mb-1 block text-sm font-medium text-slate-200">Category</span>
-            <select
-              value={selected}
-              onChange={(e) => setSelected(e.target.value)}
-              className="w-full rounded-xl border border-slate-700 bg-slate-800 px-3 py-3 text-white"
-            >
+            <span className="label mb-1.5 block">Category</span>
+            <select value={selected} onChange={(e) => setSelected(e.target.value)} className={inputCls}>
               <option value="all">All unlocked ({unlocked.length})</option>
               {unlocked.map((c) => (
                 <option key={c.id} value={c.id}>
-                  {c.icon} {c.name}
+                  {c.name}
                 </option>
               ))}
             </select>
           </label>
           <div>
-            <span className="mb-1 block text-sm font-medium text-slate-200">Pace</span>
-            <div className="grid grid-cols-3 gap-2">
-              {PROFILES.map((p) => (
-                <button
-                  key={p.id}
-                  type="button"
-                  onClick={() => setProfile(p.id)}
-                  className={`rounded-xl border px-2 py-3 text-sm ${
-                    profile === p.id ? 'border-amber-400 bg-amber-400/10 text-amber-200' : 'border-slate-700 bg-slate-800 text-slate-300'
-                  }`}
-                >
-                  <span className="block font-semibold">{p.name}</span>
-                  <span className="text-xs">{p.perQuestionMs / 1000}s each</span>
-                </button>
-              ))}
-            </div>
+            <span className="label mb-1.5 block">Pace</span>
+            <Segmented
+              value={profile}
+              onChange={setProfile}
+              options={PROFILES.map((p) => ({ value: p.id, label: p.name, sub: `${p.perQuestionMs / 1000}s each` }))}
+            />
           </div>
-          <p className="text-xs text-slate-500">
+          <p className="text-xs text-muted">
             Best: {settings.speedBests[`${deck.agencyId}:${selected}:${profile}`] ?? 0}. 60 seconds, {MAX_STRIKES} strikes.
           </p>
           <Button onClick={start}>Start</Button>
         </Panel>
       )}
 
-      <Panel>
-        <h2 className="mb-3 font-semibold text-white">Unlock progress</h2>
+      <Section title="Unlock progress" right="graduated · recall">
         <ul className="flex flex-col gap-3">
           {deck.categories.map((c) => {
             const items = deck.items.filter((i) => i.categoryId === c.id);
@@ -137,11 +123,11 @@ function SpeedInner({ data }: { data: AgencyData }) {
             const open = unlocked.some((u) => u.id === c.id);
             return (
               <li key={c.id}>
-                <div className="mb-1 flex justify-between text-sm">
-                  <span className="text-slate-300">
-                    {open ? '🔓' : '🔒'} {c.name}
+                <div className="mb-1 flex justify-between gap-2 text-sm">
+                  <span className={`flex items-center gap-1.5 ${open ? 'text-ink' : 'text-muted'}`}>
+                    {open ? <UnlockIcon size={14} /> : <LockIcon size={14} />} {c.name}
                   </span>
-                  <span className="text-slate-400">
+                  <span className="shrink-0 font-mono text-xs text-muted">
                     {graduated}/{items.length} · {pct(recall)}
                   </span>
                 </div>
@@ -150,7 +136,7 @@ function SpeedInner({ data }: { data: AgencyData }) {
             );
           })}
         </ul>
-      </Panel>
+      </Section>
       <LinkButton to="/drills" variant="ghost">
         Back to drills
       </LinkButton>
@@ -193,17 +179,26 @@ function SpeedRound({ data, run, onDone }: { data: AgencyData; run: Run; onDone:
   return (
     <div className="flex flex-col gap-4">
       <div className="flex items-center justify-between">
-        <span className="text-3xl font-bold tabular-nums text-white">{Math.ceil(left / 1000)}s</span>
-        <span className="text-xl font-semibold text-emerald-300">{score} ✓</span>
-        <span className="text-xl" aria-label={`${strikes} strikes`}>
-          {Array.from({ length: MAX_STRIKES }, (_, i) => (i < strikes ? '❌' : '⚪')).join(' ')}
+        <span className="font-mono text-3xl font-semibold text-ink">{Math.ceil(left / 1000)}s</span>
+        <span className="flex items-center gap-1 font-mono text-xl font-semibold text-good">
+          {score} <CheckIcon size={18} />
+        </span>
+        <span className="flex gap-1" aria-label={`${strikes} of ${MAX_STRIKES} strikes`}>
+          {Array.from({ length: MAX_STRIKES }, (_, i) => (
+            <span
+              key={i}
+              className={`flex h-6 w-6 items-center justify-center rounded-full border ${i < strikes ? 'border-bad bg-bad text-surface' : 'border-line text-transparent'}`}
+            >
+              <CrossIcon size={14} />
+            </span>
+          ))}
         </span>
       </div>
       <ProgressBar value={left / ROUND_MS} />
       {countdown > 0 ? (
-        <div className="py-16 text-center text-7xl font-bold text-amber-300">{countdown}</div>
+        <div className="py-16 text-center font-mono text-7xl font-semibold text-accent">{countdown}</div>
       ) : finished ? (
-        <div className="py-16 text-center text-2xl font-bold text-white">{strikes >= MAX_STRIKES ? 'Three strikes!' : "Time's up!"}</div>
+        <div className="py-16 text-center text-2xl font-bold text-ink">{strikes >= MAX_STRIKES ? 'Three strikes' : "Time's up"}</div>
       ) : (
         <QuizRunner
           data={data}

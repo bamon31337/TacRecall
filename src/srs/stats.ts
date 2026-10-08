@@ -1,7 +1,7 @@
 import { State } from 'ts-fsrs';
 import type { Category, Deck, Item } from '../data/types';
 import { cardId, DIRECTIONS } from '../data/types';
-import { daysUntil, retrievability, startOfDay } from './scheduler';
+import { LEARN_AHEAD_MS, retrievability, startOfDay } from './scheduler';
 import type { CardRecord, ReviewRecord } from './types';
 
 export type MasteryLevel = 'new' | 'learning' | 'familiar' | 'strong';
@@ -97,19 +97,30 @@ export function weakCards(cards: CardRecord[], reviews: ReviewRecord[], now: Dat
     .slice(0, limit);
 }
 
-/** New items per day needed to finish introducing everything 3 days before the exam (review-only at the end). */
-export function suggestedNewPerDay(remainingItems: number, exam: Date | null, now: Date, fallback: number): number {
-  if (!exam || remainingItems === 0) return fallback;
-  const days = Math.max(1, daysUntil(exam, now) - 3);
-  return Math.max(1, Math.ceil(remainingItems / days));
+export interface ReviewForecast {
+  /** Cards that can be reviewed right now (including the short learn-ahead window). */
+  readyNow: number;
+  /** Cards that become due later today; mostly short learning steps from today's study. */
+  laterToday: number;
+  /** When the next not-yet-ready card comes due. */
+  nextAt: Date | null;
 }
 
-/** The day the last item gets introduced at `perDay`, given `availableToday` new slots still open today. */
-export function projectedFinish(remainingItems: number, perDay: number, now: Date, availableToday = perDay): Date {
-  const afterToday = Math.max(0, remainingItems - availableToday);
-  const d = startOfDay(now);
-  d.setDate(d.getDate() + Math.ceil(afterToday / Math.max(1, perDay)));
-  return d;
+export function reviewForecast(cards: CardRecord[], now: Date, learnAheadMs = LEARN_AHEAD_MS): ReviewForecast {
+  const ready = now.getTime() + learnAheadMs;
+  const endOfDay = startOfDay(now).getTime() + 24 * 60 * 60 * 1000;
+  let readyNow = 0;
+  let laterToday = 0;
+  let nextAt: Date | null = null;
+  for (const c of cards) {
+    const due = c.fsrs.due.getTime();
+    if (due <= ready) readyNow++;
+    else {
+      if (due < endOfDay) laterToday++;
+      if (!nextAt || due < nextAt.getTime()) nextAt = c.fsrs.due;
+    }
+  }
+  return { readyNow, laterToday, nextAt };
 }
 
 /** A category's speed drill unlocks once every card in it has graduated and predicted recall is high. */

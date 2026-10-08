@@ -1,22 +1,25 @@
-import { useEffect } from 'react';
+import { useEffect, type ComponentType } from 'react';
 import { NavLink, Navigate, Route, Routes } from 'react-router-dom';
-import { Dashboard } from './modes/Dashboard';
-import { Dictionary, DictionaryItem } from './modes/Dictionary';
 import { AudioDrill } from './modes/AudioDrill';
 import { ConfusablesDrill } from './modes/ConfusablesDrill';
+import { Dashboard } from './modes/Dashboard';
+import { Dictionary, DictionaryItem } from './modes/Dictionary';
 import { DrillsPage } from './modes/DrillsPage';
-import { LearnPage } from './modes/LearnPage';
-import { ReviewPage } from './modes/ReviewPage';
+import { FlashcardsPage } from './modes/Flashcards';
+import { LearnNewPage, LearnPage } from './modes/LearnPage';
+import { ReviewPage, ReviewSessionPage } from './modes/ReviewPage';
 import { SettingsPage } from './modes/SettingsPage';
 import { SpeedDrill } from './modes/SpeedDrill';
+import { TestBuilderPage, TestRunPage } from './modes/TestPage';
 import { requestPersistentStorage } from './state/storage';
+import { BookIcon, HomeIcon, RepeatIcon, SearchIcon, TargetIcon } from './ui/icons';
 
-const TABS = [
-  { to: '/', label: 'Home', icon: '🏠' },
-  { to: '/learn', label: 'Learn', icon: '📘' },
-  { to: '/review', label: 'Review', icon: '🔁' },
-  { to: '/drills', label: 'Drills', icon: '🎯' },
-  { to: '/lookup', label: 'Lookup', icon: '🔎' },
+const TABS: { to: string; label: string; Icon: ComponentType<{ size?: number; className?: string }> }[] = [
+  { to: '/', label: 'Home', Icon: HomeIcon },
+  { to: '/learn', label: 'Learn', Icon: BookIcon },
+  { to: '/review', label: 'Review', Icon: RepeatIcon },
+  { to: '/drills', label: 'Drills', Icon: TargetIcon },
+  { to: '/lookup', label: 'Lookup', Icon: SearchIcon },
 ];
 
 export default function App() {
@@ -25,44 +28,55 @@ export default function App() {
   }, []);
 
   return (
-    <div className="min-h-screen bg-slate-950 text-slate-100">
-      <main className="pt-safe mx-auto max-w-md px-4 pb-28">
-        <div className="pt-4">
-          <Routes>
-            <Route path="/" element={<Dashboard />} />
-            <Route path="/learn" element={<LearnPage />} />
-            <Route path="/review" element={<ReviewPage />} />
-            <Route path="/drills" element={<DrillsPage />} />
-            <Route path="/drills/confusables" element={<ConfusablesDrill />} />
-            <Route path="/drills/speed" element={<SpeedDrill />} />
-            <Route path="/drills/audio" element={<AudioDrill />} />
-            <Route path="/lookup" element={<Dictionary />} />
-            <Route path="/lookup/:itemId" element={<DictionaryItem />} />
-            <Route path="/settings" element={<SettingsPage />} />
-            <Route path="*" element={<Navigate to="/" replace />} />
-          </Routes>
-        </div>
-      </main>
-      <nav className="pb-safe fixed inset-x-0 bottom-0 border-t border-slate-800 bg-slate-950/95 backdrop-blur">
-        <ul className="mx-auto flex max-w-md justify-around">
-          {TABS.map((t) => (
-            <li key={t.to}>
-              <NavLink
-                to={t.to}
-                end={t.to === '/'}
-                className={({ isActive }) =>
-                  `flex flex-col items-center px-3 py-2 text-xs ${isActive ? 'text-amber-300' : 'text-slate-400'}`
-                }
-              >
-                <span className="text-xl" aria-hidden>
-                  {t.icon}
-                </span>
-                {t.label}
-              </NavLink>
-            </li>
-          ))}
-        </ul>
-      </nav>
+    <div className="min-h-dvh bg-paper text-ink">
+      {/* Centered phone column: scrollable main + always-visible tab bar. */}
+      <div className="mx-auto grid h-dvh w-full max-w-md grid-rows-[1fr_auto] bg-paper">
+        <main className="pt-safe overflow-y-auto overscroll-y-contain px-4">
+          <div className="pb-6 pt-5">
+            <Routes>
+              <Route path="/" element={<Dashboard />} />
+              <Route path="/learn" element={<LearnPage />} />
+              <Route path="/learn/new" element={<LearnNewPage />} />
+              <Route path="/learn/cards" element={<FlashcardsPage />} />
+              <Route path="/review" element={<ReviewPage />} />
+              <Route path="/review/session" element={<ReviewSessionPage />} />
+              <Route path="/test" element={<TestRunPage />} />
+              <Route path="/test/new" element={<TestBuilderPage />} />
+              <Route path="/drills" element={<DrillsPage />} />
+              <Route path="/drills/confusables" element={<ConfusablesDrill />} />
+              <Route path="/drills/speed" element={<SpeedDrill />} />
+              <Route path="/drills/audio" element={<AudioDrill />} />
+              <Route path="/lookup" element={<Dictionary />} />
+              <Route path="/lookup/:itemId" element={<DictionaryItem />} />
+              <Route path="/settings" element={<SettingsPage />} />
+              <Route path="*" element={<Navigate to="/" replace />} />
+            </Routes>
+          </div>
+        </main>
+
+        <nav className="pb-safe border-t border-line bg-surface" aria-label="Main">
+          <ul className="flex">
+            {TABS.map(({ to, label, Icon }) => (
+              <li key={to} className="min-w-0 flex-1">
+                <NavLink
+                  to={to}
+                  end={to === '/'}
+                  className={({ isActive }) =>
+                    `relative flex min-h-14 flex-col items-center justify-center gap-0.5 px-1 text-[11px] font-semibold ${
+                      isActive
+                        ? 'text-accent after:absolute after:inset-x-4 after:top-0 after:h-0.5 after:bg-accent'
+                        : 'text-muted'
+                    }`
+                  }
+                >
+                  <Icon size={22} />
+                  {label}
+                </NavLink>
+              </li>
+            ))}
+          </ul>
+        </nav>
+      </div>
     </div>
   );
 }

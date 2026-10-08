@@ -1,21 +1,21 @@
+import type { ReactNode } from 'react';
 import { Link } from 'react-router-dom';
 import { introducedItemIds } from '../srs/queue';
 import { speedDrillUnlocked, weakCards } from '../srs/stats';
 import { useAgencyData } from '../state/hooks';
 import { Loading, PageHeader } from '../ui/components';
+import { BandageIcon, RadioIcon, ScaleIcon, StopwatchIcon } from '../ui/icons';
 
-function DrillCard({ to, icon, title, body, badge }: { to: string; icon: string; title: string; body: string; badge?: string }) {
+function DrillCard({ to, icon, title, body, badge }: { to: string; icon: ReactNode; title: string; body: string; badge?: string }) {
   return (
-    <Link to={to} className="flex gap-4 rounded-2xl border border-slate-800 bg-slate-900/80 p-4 hover:border-slate-600">
-      <span className="text-3xl" aria-hidden>
-        {icon}
-      </span>
+    <Link to={to} className="flex gap-4 rounded-md border border-line bg-surface p-4 hover:border-muted">
+      <span className="mt-0.5 text-muted">{icon}</span>
       <span className="flex-1">
-        <span className="flex items-center justify-between gap-2">
-          <span className="font-semibold text-white">{title}</span>
-          {badge && <span className="rounded-full bg-slate-800 px-2 py-0.5 text-xs text-slate-300">{badge}</span>}
+        <span className="flex items-baseline justify-between gap-2">
+          <span className="text-[16px] font-semibold text-ink">{title}</span>
+          {badge && <span className="font-mono text-xs text-muted">{badge}</span>}
         </span>
-        <span className="mt-1 block text-sm text-slate-400">{body}</span>
+        <span className="mt-1 block text-sm text-muted">{body}</span>
       </span>
     </Link>
   );
@@ -33,34 +33,36 @@ export function DrillsPage() {
 
   return (
     <div className="flex flex-col gap-3">
-      <PageHeader title="Drills" />
-      <p className="text-sm text-slate-400">Extra practice. Every drill updates the same memory schedule as your reviews.</p>
+      <div className="mb-1">
+        <PageHeader title="Drills" />
+        <p className="text-[15px] text-muted">Focused extra practice. Every drill updates the same review schedule.</p>
+      </div>
       <DrillCard
         to="/drills/confusables"
-        icon="⚖️"
+        icon={<ScaleIcon size={24} />}
         title="Look-alikes"
-        body="Practice items that are easy to mix up, side by side, until you can tell them apart."
+        body="Items that are easy to mix up, side by side, until you can tell them apart."
         badge={`${groups} sets`}
       />
       <DrillCard
-        to="/review?weak=1"
-        icon="🩹"
+        to="/review/session?weak=1"
+        icon={<BandageIcon size={24} />}
         title="Weak spots"
         body="Your most-missed and most-forgotten cards, right now."
         badge={`${weak}`}
       />
       <DrillCard
         to="/drills/audio"
-        icon="📻"
+        icon={<RadioIcon size={24} />}
         title="Radio ear training"
         body="Hear the call over the radio and answer. Adjustable speed and static."
       />
       <DrillCard
         to="/drills/speed"
-        icon="⏱️"
+        icon={<StopwatchIcon size={24} />}
         title="Speed drill"
         body="60 seconds, three strikes. Unlocks per category once you know it well, so speed builds on accuracy."
-        badge={`${unlocked}/${deck.categories.length} unlocked`}
+        badge={`${unlocked}/${deck.categories.length} open`}
       />
     </div>
   );

@@ -7,7 +7,6 @@ export const DIRECTIONS: readonly Direction[] = ['forward', 'reverse'];
 export interface Category {
   id: string;
   name: string;
-  icon: string;
   kind: ItemKind;
 }
 
@@ -70,6 +69,16 @@ export interface AgencyConfig {
   state: string;
   kindLabels: Record<ItemKind, { singular: string; plural: string }>;
   buildDeck: () => Deck;
+  /** URL of the item's picture, if the agency ships one. */
+  imageFor: (item: Item) => string | undefined;
+}
+
+/** Another item with the same meaning on the other list (BSSA Signal 53 and Code 76 are both "Mental"). */
+export function hasCrossKindTwin(deck: Deck, item: Item): boolean {
+  return item.confusableWith.some((id) => {
+    const o = deck.itemsById.get(id)!;
+    return o.kind !== item.kind && o.meaning.toLowerCase() === item.meaning.toLowerCase();
+  });
 }
 
 export function cardId(itemId: string, direction: Direction): string {

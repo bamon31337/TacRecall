@@ -1,22 +1,28 @@
-import raw from '../../../bssa/signals_codes.json';
+import raw from './signals_codes.json';
 import { buildDeckFromSources, type DeckOverrides } from '../../data/buildDeck';
 import type { AgencyConfig, Category } from '../../data/types';
 
 const AGENCY_ID = 'bssa';
 
 const categories: Category[] = [
-  { id: 'sig-priority', name: 'Priority & Emergency Traffic', icon: '🚨', kind: 'signal' },
-  { id: 'sig-status', name: 'Unit Status & Movement', icon: '🚓', kind: 'signal' },
-  { id: 'sig-contact', name: 'Contact & Communication', icon: '📻', kind: 'signal' },
-  { id: 'sig-records', name: 'Records, Warrants & Checks', icon: '🗂️', kind: 'signal' },
-  { id: 'sig-assistance', name: 'Assistance & Resources', icon: '🛟', kind: 'signal' },
-  { id: 'sig-duty', name: 'Assignments & Details', icon: '📋', kind: 'signal' },
-  { id: 'code-traffic', name: 'Traffic & Vehicles', icon: '🚗', kind: 'code' },
-  { id: 'code-violent', name: 'Violent & Weapons Crimes', icon: '⚠️', kind: 'code' },
-  { id: 'code-property', name: 'Property Crimes', icon: '🏠', kind: 'code' },
-  { id: 'code-emergency', name: 'Fires & Disasters', icon: '🔥', kind: 'code' },
-  { id: 'code-persons', name: 'People & Complaints', icon: '🧍', kind: 'code' },
+  { id: 'sig-priority', name: 'Priority & Emergency Traffic', kind: 'signal' },
+  { id: 'sig-status', name: 'Unit Status & Movement', kind: 'signal' },
+  { id: 'sig-contact', name: 'Contact & Communication', kind: 'signal' },
+  { id: 'sig-records', name: 'Records, Warrants & Checks', kind: 'signal' },
+  { id: 'sig-assistance', name: 'Assistance & Resources', kind: 'signal' },
+  { id: 'sig-duty', name: 'Assignments & Details', kind: 'signal' },
+  { id: 'code-traffic', name: 'Traffic & Vehicles', kind: 'code' },
+  { id: 'code-violent', name: 'Violent & Weapons Crimes', kind: 'code' },
+  { id: 'code-property', name: 'Property Crimes', kind: 'code' },
+  { id: 'code-emergency', name: 'Fires & Disasters', kind: 'code' },
+  { id: 'code-persons', name: 'People & Complaints', kind: 'code' },
 ];
+
+// Files are named `<kind>-<number>.webp` (for example `signal-7A.webp`); see scripts/optimize-images.mjs.
+const imageUrls = import.meta.glob<string>('./images/*.webp', { eager: true, query: '?url', import: 'default' });
+const imageByName = new Map(
+  Object.entries(imageUrls).map(([path, url]) => [path.slice('./images/'.length, -'.webp'.length).toLowerCase(), url]),
+);
 
 const byBase = (map: Record<string, number[]>): Record<number, string> => {
   const out: Record<number, string> = {};
@@ -142,4 +148,5 @@ export const bssa: AgencyConfig = {
       ],
       overrides,
     ),
+  imageFor: (item) => imageByName.get(`${item.kind}-${item.number}`.toLowerCase()),
 };

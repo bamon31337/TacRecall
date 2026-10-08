@@ -5,7 +5,7 @@ import type { Direction } from '../data/types';
 import { shuffle } from '../srs/questions';
 import { dueCards, interleave } from '../srs/queue';
 import { useAgencyData, type AgencyData } from '../state/hooks';
-import { Button, LinkButton, Loading, PageHeader, Panel } from '../ui/components';
+import { Button, inputCls, LinkButton, Loading, PageHeader, Panel, Segmented } from '../ui/components';
 import { QuizRunner, type SessionSummary } from './QuizRunner';
 import { SessionDone } from './SessionDone';
 
@@ -77,7 +77,7 @@ function AudioInner({ data }: { data: AgencyData }) {
   if (queue) {
     return (
       <div className="flex flex-col gap-4">
-        <PageHeader title="Radio ear training" back="/drills" right={<span className="text-sm text-slate-400">{profile.name}</span>} />
+        <PageHeader title="Radio ear training" back="/drills" right={<span className="text-sm text-muted">{profile.name}</span>} />
         <QuizRunner
           key={queue.join()}
           data={data}
@@ -93,35 +93,17 @@ function AudioInner({ data }: { data: AgencyData }) {
   return (
     <div className="flex flex-col gap-4">
       <PageHeader title="Radio ear training" back="/drills" />
-      <p className="text-sm text-slate-400">
+      <p className="text-[15px] text-muted">
         Hear it the way it comes over the radio. Turn your volume up. Only items you've already learned are used.
       </p>
       <Panel className="flex flex-col gap-4">
         <div>
-          <span className="mb-1 block text-sm font-medium text-slate-200">Radio conditions</span>
-          <div className="grid grid-cols-3 gap-2">
-            {PROFILES.map((p) => (
-              <button
-                key={p.id}
-                type="button"
-                onClick={() => setProfileId(p.id)}
-                className={`rounded-xl border px-2 py-3 text-sm ${
-                  profileId === p.id ? 'border-amber-400 bg-amber-400/10 text-amber-200' : 'border-slate-700 bg-slate-800 text-slate-300'
-                }`}
-              >
-                <span className="block font-semibold">{p.name}</span>
-                <span className="text-xs">{p.desc}</span>
-              </button>
-            ))}
-          </div>
+          <span className="label mb-1.5 block">Radio conditions</span>
+          <Segmented value={profileId} onChange={setProfileId} options={PROFILES.map((p) => ({ value: p.id, label: p.name, sub: p.desc }))} />
         </div>
         <label className="block">
-          <span className="mb-1 block text-sm font-medium text-slate-200">You hear</span>
-          <select
-            value={dir}
-            onChange={(e) => setDir(e.target.value as DirChoice)}
-            className="w-full rounded-xl border border-slate-700 bg-slate-800 px-3 py-3 text-white"
-          >
+          <span className="label mb-1.5 block">You hear</span>
+          <select value={dir} onChange={(e) => setDir(e.target.value as DirChoice)} className={inputCls}>
             <option value="mixed">Both: numbers and meanings</option>
             <option value="forward">The number, you answer the meaning</option>
             <option value="reverse">The meaning, you answer the number</option>
@@ -130,7 +112,7 @@ function AudioInner({ data }: { data: AgencyData }) {
         <Button onClick={start} disabled={!eligible.length}>
           Start ({Math.min(ROUND_SIZE, eligible.length)} calls)
         </Button>
-        {!eligible.length && <p className="text-sm text-slate-400">Learn some items first.</p>}
+        {!eligible.length && <p className="text-sm text-muted">Learn some items first.</p>}
       </Panel>
       <LinkButton to="/drills" variant="ghost">
         Back to drills

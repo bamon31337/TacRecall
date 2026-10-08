@@ -5,8 +5,11 @@ import { gradeMeaning, gradeNumber } from './grading';
 import { buildQuestion, pickDistractors } from './questions';
 import { interleave, nextChunk, requeue } from './queue';
 import { chooseFormat, clampDueToExam, newFsrsCard, parseExamDate, ratingFor, schedule, targetRetention } from './scheduler';
-import { studyStreak, suggestedNewPerDay } from './stats';
-import type { ReviewRecord } from './types';
+import { reviewForecast, studyStreak } from './stats';
+import type { CardRecord, ReviewRecord } from './types';
+import { buildTestQueue, decodeSpec, describeScope, encodeSpec, FULL_TEST, matchGroups, type TestSpec } from './practice';
+import { bssa } from '../agencies/bssa';
+import { parseCardId } from '../data/types';
 
 const deck = getDeck('bssa');
 const item = (id: string) => deck.itemsById.get(`bssa:${id}`)!;
@@ -58,8 +61,14 @@ describe('ratingFor', () => {
     expect(ratingFor({ outcome: 'wrong', format: 'typed', direction: 'forward', ms: 1000, overridden: true })).toBe(Rating.Hard);
   });
 
-  it('never gives Easy for multiple choice', () => {
+  it('never gives Easy for multiple choice or matching', () => {
     expect(ratingFor({ outcome: 'correct', format: 'choice', direction: 'forward', ms: 500 })).toBe(Rating.Good);
+    expect(ratingFor({ outcome: 'correct', format: 'match', direction: 'forward', ms: 0 })).toBe(Rating.Good);
+  });
+
+  it('caps the rating at Hard after peeking at the memory hook', () => {
+    expect(ratingFor({ outcome: 'correct', format: 'typed', direction: 'reverse', ms: 2000, usedHint: true })).toBe(Rating.Hard);
+    expect(ratingFor({ outcome: 'wrong', format: 'typed', direction: 'reverse', ms: 2000, usedHint: true })).toBe(Rating.Again);
   });
 });
 
@@ -176,9 +185,64 @@ describe('stats', () => {
     expect(studyStreak([r(new Date(2026, 9, 4))], now)).toBe(0);
   });
 
-  it('paces new items to finish before the exam', () => {
-    const now = new Date(2026, 9, 7);
-    expect(suggestedNewPerDay(121, parseExamDate('2026-10-20'), now, 10)).toBe(13);
-    expect(suggestedNewPerDay(121, null, now, 10)).toBe(10);
+  it('splits due cards into ready now and later today', () => {
+    const now = new Date(2026, 9, 7, 12);
+    const card = (due: Date) => ({ fsrs: { ...newFsrsCard(now), due } }) as CardRecord;
+    const f = reviewForecast(
+      [card(new Date(2026, 9, 7, 11)), card(new Date(2026, 9, 7, 12, 10)), card(new Date(2026, 9, 7, 18)), card(new Date(2026, 9, 9))],
+      now,
+    );
+    expect(f.readyNow).toBe(2);
+    expect(f.laterToday).toBe(1);
+    expect(f.nextAt).toEqual(new Date(2026, 9, 7, 18));
+  });
+});
+
+describe('practice tests', () => {
+  const none = new Set<string>();
+
+  it('round-trips a test spec through the URL', () => {
+    const spec: TestSpec = { categoryIds: ['code-traffic'], direction: 'reverse', type: 'typed', length: 25, includeUnlearned: false };
+    expect(decodeSpec(new URLSearchParams(encodeSpec(spec)), deck)).toEqual(spec);
+    expect(decodeSpec(new URLSearchParams(''), deck)).toEqual(FULL_TEST);
+  });
+
+  it('asks every item once in a full test', () => {
+    const q = buildTestQueue(deck, FULL_TEST, none);
+    expect(q).toHaveLength(deck.items.length);
+    expect(new Set(q.map((id) => parseCardId(id).itemId)).size).toBe(deck.items.length);
+  });
+
+  it('respects scope, direction, length, and the learned-only filter', () => {
+    const spec = { ...FULL_TEST, categoryIds: ['sig-status'], direction: 'reverse' as const, length: 4 };
+    const q = buildTestQueue(deck, spec, none);
+    expect(q).toHaveLength(4);
+    for (const id of q) {
+      const { itemId, direction } = parseCardId(id);
+      expect(direction).toBe('reverse');
+      expect(deck.itemsById.get(itemId)!.categoryId).toBe('sig-status');
+    }
+    const learned = new Set(['bssa:signal:33', 'bssa:code:2']);
+    expect(buildTestQueue(deck, { ...FULL_TEST, includeUnlearned: false }, learned).map((id) => parseCardId(id).itemId).sort()).toEqual(
+      [...learned].sort(),
+    );
+  });
+
+  it('asks both directions when requested, counting length in questions', () => {
+    const q = buildTestQueue(deck, { ...FULL_TEST, direction: 'both', length: 10 }, none);
+    expect(q).toHaveLength(10);
+    expect(new Set(q.map((id) => parseCardId(id).itemId)).size).toBe(5);
+  });
+
+  it('never puts two items with the same meaning on one matching board', () => {
+    const groups = matchGroups([item('signal:53'), item('code:76'), item('code:2'), item('code:4')], 5);
+    for (const g of groups) expect(new Set(g.map((i) => i.meaning)).size).toBe(g.length);
+    expect(groups.flat()).toHaveLength(4);
+  });
+
+  it('describes scopes in plain words', () => {
+    expect(describeScope(deck, bssa, [])).toBe('All items');
+    expect(describeScope(deck, bssa, deck.categories.filter((c) => c.kind === 'code').map((c) => c.id))).toBe('Codes');
+    expect(describeScope(deck, bssa, ['code-traffic'])).toBe('Traffic & Vehicles');
   });
 });
