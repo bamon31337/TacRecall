@@ -20,6 +20,75 @@ export interface TestSpec {
 
 export const FULL_TEST: TestSpec = { categoryIds: [], direction: 'mixed', type: 'auto', length: 0, includeUnlearned: true };
 
+/** Short practice tests. Each one shows the answer after every question, unlike the final exam. */
+export const TEST_PRESETS: { id: string; title: string; body: string; spec: TestSpec }[] = [
+  {
+    id: 'quick',
+    title: 'Quick mix',
+    body: '25 questions, either way. Multiple choice while an item is new, typing once you know it. The answer shows after each one.',
+    spec: { categoryIds: [], direction: 'mixed', type: 'auto', length: 25, includeUnlearned: true },
+  },
+  {
+    id: 'meaning',
+    title: 'Write the meaning',
+    body: '25 questions. You see the number and type the meaning — the real test’s direction — and the answer shows after each one.',
+    spec: { categoryIds: [], direction: 'forward', type: 'typed', length: 25, includeUnlearned: true },
+  },
+  {
+    id: 'number',
+    title: 'Write the number',
+    body: '25 questions. You see the meaning and type the number. The answer shows after each one.',
+    spec: { categoryIds: [], direction: 'reverse', type: 'typed', length: 25, includeUnlearned: true },
+  },
+];
+
+export type ScopePreset = 'all' | 'signal' | 'code' | 'pick';
+
+/** Turns a saved category list back into the builder’s All / Signals / Codes / Pick control. */
+export function inferScope(deck: Deck, categoryIds: string[]): { preset: ScopePreset; picked: string[] } {
+  if (!categoryIds.length) return { preset: 'all', picked: [] };
+  for (const kind of ['signal', 'code'] as const) {
+    const ids = deck.categories.filter((c) => c.kind === kind).map((c) => c.id);
+    if (ids.length === categoryIds.length && ids.every((id) => categoryIds.includes(id))) return { preset: kind, picked: [] };
+  }
+  return { preset: 'pick', picked: categoryIds };
+}
+
+/** Drops a stored spec that doesn’t match this deck. */
+export function sanitizeSpec(deck: Deck, raw: Partial<TestSpec> | null | undefined): TestSpec | null {
+  if (!raw) return null;
+  if (!DIRS.includes(raw.direction as TestDirection) || !TYPES.includes(raw.type as TestType)) return null;
+  const n = Number(raw.length);
+  return {
+    categoryIds: (raw.categoryIds ?? []).filter((id) => deck.categoriesById.has(id)),
+    direction: raw.direction as TestDirection,
+    type: raw.type as TestType,
+    length: Number.isFinite(n) && n > 0 ? Math.floor(n) : 0,
+    includeUnlearned: raw.includeUnlearned !== false,
+  };
+}
+
+const DIR_LABEL: Record<TestDirection, string> = {
+  mixed: 'either way',
+  both: 'both ways',
+  forward: 'number → meaning',
+  reverse: 'meaning → number',
+};
+
+const TYPE_LABEL: Record<TestType, string> = {
+  auto: 'mixed questions',
+  choice: 'multiple choice',
+  typed: 'typing',
+  match: 'matching',
+  audio: 'audio',
+};
+
+/** One line for a saved setup: “Codes, 25 questions, either way, typing”. */
+export function describeTest(deck: Deck, agency: AgencyConfig, spec: TestSpec): string {
+  const n = spec.length ? `${spec.length} questions` : 'every item';
+  return `${describeScope(deck, agency, spec.categoryIds)}, ${n}, ${DIR_LABEL[spec.direction]}, ${TYPE_LABEL[spec.type]}`;
+}
+
 const DIRS: TestDirection[] = ['mixed', 'forward', 'reverse', 'both'];
 const TYPES: TestType[] = ['auto', 'choice', 'typed', 'match', 'audio'];
 

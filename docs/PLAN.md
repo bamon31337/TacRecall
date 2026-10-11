@@ -56,7 +56,7 @@ flowchart TD
   - Number-to-meaning answers use fuzzy matching (normalized words plus edit distance). An "I was right" override is available.
   - Response time only decides between the Good and Easy ratings for a correct answer.
 - **Exam mode:** when the exam is close, intervals are capped so every card comes up again before the exam date. Target retention rises to about 0.95.
-- **Speed drill:** a timed, three-strike mode. It unlocks only after a card set reaches high accuracy.
+- **Speed drill:** a timed, three-strike mode. It is always available. If the set is not yet solid, the page warns that a miss or a timeout still counts as a review.
 - **Audio mode:** text-to-speech prompts with optional radio static and speed levels.
 
 ## 5. Architecture
@@ -101,5 +101,5 @@ flowchart TD
 2. **Data layer:** build the agency registry and the BSSA adapter. Normalize items with namespaced IDs, then assign categories, families, and the confusable map. Add unit tests.
 3. **Core loop:** build Learn mode (family chunks of about 5 items, plus the odd/even lesson) and Review mode (FSRS, auto-grading, feedback).
 4. **Dashboard and dictionary:** daily queue and streak, mastery by category, forecast toward the exam date, weak spots, agency picker (BSSA only), search.
-5. **Extra modes:** confusables drill, gated speed drill, and audio mode.
+5. **Extra modes:** confusables drill, speed drill, and audio mode.
 6. **Polish and ship:** offline PWA support and persistent storage, export/import and delete-all-data, iOS home-screen icon and safe-area layout, testing in iPhone Safari, deployment.

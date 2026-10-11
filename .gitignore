@@ -4,3 +4,5 @@ dev-dist
 *.tsbuildinfo
 *.local
 .DS_Store
+:memory:.ses
+mespeak-2.0.2.tgz

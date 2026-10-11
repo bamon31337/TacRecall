@@ -30,7 +30,7 @@ Phase 6: Polish and ship. All features are built. Remaining: commit and push, tu
 
 ### Phase 5: Extra modes
 - [x] Confusables drill
-- [x] Speed drill (gated on accuracy)
+- [x] Speed drill (warning when the set is not solid yet; not gated)
 - [x] Audio mode (text-to-speech, optional static)
 
 ### Phase 6: Polish and ship
@@ -46,12 +46,31 @@ Phase 6: Polish and ship. All features are built. Remaining: commit and push, tu
 - [x] Agency data, pictures and adapter in one folder (`src/agencies/bssa/`)
 - [x] Pictures for all 121 items (AI-generated WebP), show/hide setting, script for supplying your own
 - [x] Hand-crafted restyle: design tokens, light/dark, SVG icons, no emoji
-- [x] Learn hub: next set, pick a category, flashcards, full and custom tests
-- [x] Review hub: ready now vs later today, weak spots, custom test builder (scope, direction, type, length)
+- [x] Learn hub: next set in fixed order (no category picker), flashcards, rules tucked at the bottom
+- [x] Review hub: ready now vs later today, practice run, custom test, final exam
 - [x] Matching question type; tests with per-category results and history
 - [x] Memory hook Save button; hook display after answering / as a hint / hidden
 - [x] Signal/Code label hidden in questions; pace estimate removed
+- [x] Clearer mastery communication (item / category / overall), both directions required for “remembered both ways”
 - [ ] Look at the pictures on the iPhone and replace any that don't work
+
+### Round 3: IA and copy
+- [x] Home: no inverted study card; left accent bar for “up next”; drop solid/recall pairing
+- [x] Learn vs Review split: Learn introduces, Review schedules and tests, final exam is not a tab
+- [x] Lookup: dots only in the list, each-direction explainer, clickable family / look-alikes
+- [x] Drills: type-it-out, letter families, weak spots stay on Drills; look-alikes no longer introduce cards
+- [x] Mastery algorithm reviewed and documented in README
+
+### Round 4: settings, flashcards, tests
+- [x] Theme setting: light, dark, or follow the system
+- [x] Final exam removed from Home
+- [x] Flashcards shuffle the full deck and follow picture / hook settings
+- [x] Pictures and hooks live only in Settings
+- [x] Review presets differ from the final exam; custom tests can be saved
+
+### Round 5: flashcard controls
+- [x] Next and Previous stay with the card; family, look-alikes, and the memory hook sit below them
+- [x] Swipe left or right to change cards; the buttons stay
 
 ## Decision log
 
@@ -81,6 +100,23 @@ Phase 6: Polish and ship. All features are built. Remaining: commit and push, tu
 | 22 | 2026-10-07 | Matching boards of 5, recorded on the forward card, first try counts, rated Good or Again (never Easy) | Matching is easier than recall, so it shouldn't push intervals far | Not scheduling matching answers |
 | 23 | 2026-10-07 | Hook display setting: after answering (default), as a hint, or hidden. Peeking at a hint caps the rating at Hard | Hooks help early but should fade for self-testing | Always shown |
 | 24 | 2026-10-07 | Restyle: paper/ink tokens with one safety-orange accent, hairline borders, mono numerals, SVG icons, no emoji; category icons dropped | User wanted it to look hand-crafted rather than AI-generated | Keeping the gradient/emoji look |
+| 25 | 2026-10-07 | Mastery is New → Learning → Familiar → Strong; Familiar/Strong require both directions graduated. UI shows solid counts and stacked mastery bars instead of calling “introduced” “learned” | One Learn pass ≠ mastered; both number↔meaning matter | Keeping the old “X/121 learned” counter |
+| 26 | 2026-10-10 | Learn has no category picker. Next set is always the next unread curriculum chunk. Flashcards also have no category filter. | Small categories are easy to memorize in a sitting and inflate short-term scores without lasting. A fixed order interleaves signals/codes and keeps families together. | Category picker; user-chosen Learn path |
+| 27 | 2026-10-10 | Tests and the final exam live only on Review (plus a quiet Home shortcut). Final exam is not a tab. Learn does not offer a full test. | Learn vs Review were overlapping; the real test is typed, all items, score at the end. | Tests on both hubs; exam as a sixth tab |
+| 28 | 2026-10-10 | Home “up next” card uses the same paper/surface colors as other cards, plus a left accent bar. No inverted ink fill and no accent-soft wash. | Inverted contrast was too dark in light mode and too light in dark mode. | Inverted `bg-ink`; accent-soft fill |
+| 29 | 2026-10-10 | User-facing copy says “remembered both ways” instead of pairing “solid” with “recall” on category rows. Predicted recall is phrased as “if you took the test right now”. | “Solid vs recall” read as two competing scores. | Keeping “solid / recall” |
+| 30 | 2026-10-10 | Look-alike and family drills quiz only items already started in Learn. They no longer call `introduceItems`. | Drills were skipping the first meeting and mnemonic for the rest of a set. | Practice-only drills; introducing from drills |
+| 31 | 2026-10-10 | Drills add “Type it out” (exam-like production) and “Letter families” (discrimination within 28 / 28A–D etc.). Weak spots and exam misses stay under Drills. | Production and family discrimination are the two highest-value extras beyond spaced review. | More category pickers; making exam its own tab |
+| 32 | 2026-10-11 | Theme is a setting: light, dark, or system. System stays the default. | The app only followed the phone, with no way to override it. | Always dark; a toggle with no system option |
+| 33 | 2026-10-11 | Final exam is only on Review, not Home. | Home should stay the daily queue. The exam was competing with Learn and Review. | Keeping the quiet Home shortcut |
+| 34 | 2026-10-11 | Flashcards always shuffle the full deck. The “ones I’ve started” filter is gone. Pictures and hooks follow the global settings: pictures only with the meaning, hook hidden / as a hint / after the flip. | A started-only deck was a handful of cards and felt like a category quiz. Flashcards were ignoring the hook setting. | Keeping a started-only option |
+| 35 | 2026-10-11 | Pictures and memory hooks are edited only in Settings. Learn, Review, and the custom test no longer repeat those controls. | They are one global setting. Repeating them at the bottom of two pages looked like per-page options and was easy to miss. | Leaving a copy on each page |
+| 36 | 2026-10-11 | Review’s tests are short presets (quick mix, write the meaning, write the number) plus saved custom setups. The final exam is last and unhighlighted. The full “practice run” is removed. The builder remembers the last setup. | The practice run was a 121-question near-copy of the exam. Presets show the answer after each question; the exam waits until the end. | Caching only the last run, with no named saves |
+| 37 | 2026-10-11 | Flashcard Next and Previous sit directly under the card. Family, look-alikes, and the memory hook render below those controls. A horizontal swipe also changes the card. | A long family list was pushing the buttons below the fold, which slowed a confident pass. | Buttons pinned to the bottom of the screen; dropping the buttons and using swipe only |
+| 38 | 2026-10-11 | Drills keep letter families, look-alikes, radio, and speed, and stay their own tab. Type-it-out is removed. Weak spots and exam misses move to Review. Speed is never locked; a warning shows when the set is not solid both ways at about 85% predicted recall. | Typing is already the Review presets and the final exam. Weak spots and exam misses are more review, not a different skill. The four that remain train discrimination and answering under worse conditions, which would clutter the Review page. A lock kept speed unused until a category was already strong. | Folding every drill into Review; keeping type-it-out; adding another drill (odd/even, or a per-category sprint — both already exist as the Learn rule and the custom test) |
+| 39 | 2026-10-11 | Letter-family and look-alike lists show every set. The quiz still only asks items already started in Learn. | Hiding unstarted sets made the list look like those were the only groups. | Quizzing items that have not been through Learn |
+| 40 | 2026-10-11 | Speaker (female or male) is a setting and applies to clear speech. Radio ear training can be Clear (the phone's voice) or Radio. Radio synthesizes the call with eSpeak and plays it through a narrowband channel, because a webpage cannot reshape the phone's built-in voice. | Static behind an untouched voice still sounded like plain text-to-speech. | A large neural voice model; shipping recordings of the Mac's system voice |
+| 41 | 2026-10-11 | Radio calls use Kitten TTS nano (about 30 MB, downloaded on first use and kept on the device). Male is Bruno, female is Luna, played through a handheld-speaker channel. | eSpeak through the earlier channel sounded like a store intercom. | Keeping eSpeak; an 80 MB higher-quality model |
 
 ## Open questions
 - Exam date: unknown; the learner sets it in the app.
@@ -96,3 +132,14 @@ Phase 6: Polish and ship. All features are built. Remaining: commit and push, tu
 - 2026-10-07: Built the full app (phases 1–6): data layer, FSRS scheduling with exam-date clamping, grading, Learn/Review, dashboard, lookup, look-alike / speed / audio drills, settings with backup and delete-all, PWA icons and manifest, and the GitHub Pages workflow. Tested at phone width in a desktop browser. Fixed during testing: memory hooks not saving, feedback buttons below the fold, stem matching ("patroling"), speed-drill timer never firing and round never ending, and overlapping numbers in Lookup. 35 unit tests pass and the production build works under `/TacRecall/`. Next: push, enable Pages, test on the iPhone.
 - 2026-10-07: Round 2 from user feedback (decisions 15–24): moved agency data into `src/agencies/bssa/`, added 121 AI pictures plus the `npm run images` script, restyled the whole app (light/dark, SVG icons), rebuilt Learn and Review as hubs with flashcards, a custom test builder (scope, direction, choice/typing/matching/audio, length), test history and per-category results, memory hook Save button and display modes, hid the Signal/Code label in questions, and replaced the pace estimate and "due" count with "ready now" / "later today". Checked at 390 px in light and dark. 43 tests pass; the build works and pictures are not precached. Next: push, enable Pages, test on the iPhone.
 - 2026-10-07: Layout fix: centered the phone-width column on larger screens and rebuilt the shell so the bottom tab bar (Home / Learn / Review / Drills / Lookup) stays in a grid row instead of a fragile fixed overlay—scrollable main above, always-visible nav below, active tab marked with the orange accent.
+- 2026-10-07: Mastery UX (decision 25): replaced “learned” counts with New/Learning/Familiar/Strong, stacked bars on Home and Learn, Lookup badges plus both-direction detail. Solid = Familiar or Strong (both ways). 45 tests pass.
+- 2026-10-07: Made mastery colors more obvious: Lookup shows colored dots + labels (gray/red/amber/green), thicker proficiency bars on Home, legend text tinted to match.
+- 2026-10-07: Lookup filter for mastery level (Any / New / Learning / Familiar / Strong), combines with kind + search.
+- 2026-10-10: Round 3 UX: Home contrast and daily-number copy; Learn is first-meeting only (no category pick, rules at the bottom); Review owns tests and the final exam; Lookup list is dots-only with a weaker-side explainer and clickable families; Drills add type-it-out and letter families, and no longer introduce unlearned items. FSRS/mastery reviewed and documented in the README. No scheduling thresholds changed — the algorithm was already sound; the confusing part was the UI.
+- 2026-10-11: Theme setting (light / dark / system). Final exam off Home. Flashcards shuffle all 121 and follow picture and hook settings. Pictures and hooks only in Settings. Review uses short presets plus saved custom tests; the final exam is last and holds the score until the end.
+- 2026-10-11: Flashcard Next and Previous stay under the card. Family, look-alikes, and the memory hook sit below them. Swipe left or right also changes the card.
+- 2026-10-11: Trimmed Drills to letter families, look-alikes, radio, and speed (decision 38). Type-it-out is gone. Weak spots and exam misses moved onto Review. Speed no longer locks categories; it warns when the set is not solid, and still only quizzes items already met in Learn.
+- 2026-10-11: Letter families and look-alikes list every set, with unstarted ones marked; the quiz still skips items not met in Learn (decision 39). Radio ear training is Clear or Radio, and Settings chooses a female or male speaker (decision 40). Radio runs eSpeak through a narrowband channel because the browser will not filter the phone's own voice. The engine file is Latin-1, so Vite rewrites it to UTF-8 when the config loads.
+- 2026-10-11: Replaced the radio voice with Kitten TTS nano (Bruno / Luna) through a handheld speaker, because eSpeak sounded like a store intercom (decision 41). The model downloads once, about 30 MB, and stays on the device.
+- 2026-10-11: Radio calls keep the last syllable of a number (the voice model was cutting off the end of "twenty-three"), and the first question in radio ear training speaks once.
+- 2026-10-11: Voice speed Fast is clearly quicker than Normal. The menu step of 1.2 was too close, and through the radio voice it sounded the same.

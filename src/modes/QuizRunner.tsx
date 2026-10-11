@@ -1,6 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
-import { squelch, startStatic, stopStatic, type StaticLevel } from '../audio/radio';
-import { promptSpeech, speak, speechSupported, stopSpeaking } from '../audio/speech';
+import { promptSpeech, speak, speakRadio, speechSupported, stopSpeaking } from '../audio/speech';
 import type { Item } from '../data/types';
 import { hasCrossKindTwin, parseCardId } from '../data/types';
 import { gradeMeaning, gradeNumber } from '../srs/grading';
@@ -55,7 +54,7 @@ interface Props {
   /** When false, answers on items not yet learned are scored but don't create or schedule cards. */
   recordUnlearned?: boolean;
   /** Audio mode: the prompt is heard, not shown, until answered. */
-  audio?: { staticLevel: StaticLevel; rate: number };
+  audio?: { channel: 'clear' | 'radio'; rate: number };
   /** Speed drill: per-question time limit and automatic advance. */
   questionTimeMs?: number;
   stopped?: boolean;
@@ -118,16 +117,10 @@ export function QuizRunner({
   const playPrompt = useCallback(async () => {
     if (!question) return;
     const text = promptSpeech(question.item, question.direction, agency.kindLabels[question.item.kind].singular);
-    if (audio) {
-      squelch(audio.staticLevel);
-      startStatic(audio.staticLevel);
-      await speak(text, audio.rate * settings.speechRate);
-      stopStatic();
-      squelch(audio.staticLevel);
-    } else {
-      await speak(text, settings.speechRate);
-    }
-  }, [question, agency, audio, settings.speechRate]);
+    const rate = (audio?.rate ?? 1) * settings.speechRate;
+    if (audio?.channel === 'radio') await speakRadio(text, rate, settings.speaker);
+    else await speak(text, rate, settings.speaker);
+  }, [question, agency, audio, settings.speechRate, settings.speaker]);
 
   useEffect(() => {
     if (!question) return;
@@ -138,7 +131,6 @@ export function QuizRunner({
     if (question.format === 'typed') setTimeout(() => inputRef.current?.focus(), 50);
     return () => {
       stopSpeaking();
-      stopStatic();
     };
     // Runs only when a new question appears, not when settings or audio options change.
   }, [question]);

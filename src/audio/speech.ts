@@ -1,4 +1,5 @@
 import type { Direction, Item } from '../data/types';
+import type { Speaker } from '../state/settings';
 
 const SPOKEN_REPLACEMENTS: [RegExp, string][] = [
   [/\//g, ' or '],
@@ -10,6 +11,9 @@ const SPOKEN_REPLACEMENTS: [RegExp, string][] = [
   [/\bVIP\b/g, 'V.I.P.'],
   [/\bLEADS\b/g, 'Leeds'],
 ];
+
+const FEMALE_NAMES = ['samantha', 'victoria', 'allison', 'ava', 'susan', 'zoe', 'karen', 'moira', 'tessa', 'serena', 'fiona', 'kathy', 'veena'];
+const MALE_NAMES = ['alex', 'daniel', 'aaron', 'fred', 'nathan', 'evan', 'tom', 'bruce', 'ralph', 'rishi', 'albert', 'junior'];
 
 export function speakableMeaning(meaning: string): string {
   let out = meaning;
@@ -31,20 +35,60 @@ export function speechSupported(): boolean {
   return typeof window !== 'undefined' && 'speechSynthesis' in window;
 }
 
-function pickVoice(): SpeechSynthesisVoice | undefined {
-  const voices = window.speechSynthesis.getVoices().filter((v) => v.lang.startsWith('en'));
-  return voices.find((v) => v.lang === 'en-US' && v.localService) ?? voices.find((v) => v.lang === 'en-US') ?? voices[0];
+function namedVoice(voices: SpeechSynthesisVoice[], names: string[]): SpeechSynthesisVoice | undefined {
+  for (const name of names) {
+    const hit = voices.find((v) => v.name.toLowerCase().includes(name));
+    if (hit) return hit;
+  }
+  return undefined;
 }
 
-/** Speaks text and resolves when finished (or immediately if speech is unavailable). */
-export function speak(text: string, rate = 1): Promise<void> {
-  if (!speechSupported()) return Promise.resolve();
+/** An English voice of the requested gender, preferring one installed on the device. */
+export function pickVoice(speaker: Speaker): SpeechSynthesisVoice | undefined {
+  const voices = window.speechSynthesis.getVoices().filter((v) => v.lang.toLowerCase().startsWith('en'));
+  const wanted = speaker === 'male' ? MALE_NAMES : FEMALE_NAMES;
+  const other = speaker === 'male' ? FEMALE_NAMES : MALE_NAMES;
+  return (
+    namedVoice(voices, wanted) ??
+    voices.find((v) => v.lang === 'en-US' && !other.some((n) => v.name.toLowerCase().includes(n))) ??
+    voices.find((v) => !other.some((n) => v.name.toLowerCase().includes(n))) ??
+    voices[0]
+  );
+}
+
+function whenVoices(): Promise<void> {
+  if (!speechSupported() || window.speechSynthesis.getVoices().length) return Promise.resolve();
+  return new Promise((resolve) => {
+    const done = () => {
+      window.speechSynthesis.removeEventListener('voiceschanged', done);
+      resolve();
+    };
+    window.speechSynthesis.addEventListener('voiceschanged', done);
+    window.speechSynthesis.getVoices();
+    setTimeout(done, 400);
+  });
+}
+
+/**
+ * Settings stores slow / normal / fast as 0.8 / 1 / 1.2.
+ * Fast at 1.2 is only a little quicker than normal, and the radio voice
+ * comes out close enough that the two sound the same. Stretch that step.
+ */
+export function spokenRate(setting: number): number {
+  if (setting > 1) return 1 + (setting - 1) * 2.25;
+  return setting;
+}
+
+/** Speaks with the phone's own voice. Resolves when finished, or immediately if speech is unavailable. */
+export async function speak(text: string, rate = 1, speaker: Speaker = 'female'): Promise<void> {
+  if (!speechSupported()) return;
+  await whenVoices();
   const synth = window.speechSynthesis;
   synth.cancel();
-  return new Promise((resolve) => {
+  await new Promise<void>((resolve) => {
     const u = new SpeechSynthesisUtterance(text);
-    u.rate = rate;
-    const voice = pickVoice();
+    u.rate = spokenRate(rate);
+    const voice = pickVoice(speaker);
     if (voice) u.voice = voice;
     u.onend = () => resolve();
     u.onerror = () => resolve();
@@ -52,8 +96,49 @@ export function speak(text: string, rate = 1): Promise<void> {
   });
 }
 
+let radioGeneration = 0;
+
+/** Bumps when a new call starts and when playback is stopped, so a cancelled call never begins. */
+export function currentRadioGeneration(): number {
+  return radioGeneration;
+}
+
+/**
+ * Same words, run through a radio channel. Falls back to the phone's voice if the radio engine fails.
+ * Returns which one actually played.
+ */
+export async function speakRadio(text: string, rate = 1, speaker: Speaker = 'female'): Promise<'radio' | 'clear'> {
+  // Claim this call before the first await. Opening a question stops the previous
+  // prompt immediately, and that stop can land while this import is still pending.
+  const generation = ++radioGeneration;
+  try {
+    const { playRadio } = await import('./radioVoice');
+    if (generation !== radioGeneration) return 'radio';
+    await playRadio(text, spokenRate(rate), speaker, generation);
+    return 'radio';
+  } catch (err) {
+    if (generation !== radioGeneration) return 'radio';
+    console.warn('Radio voice failed; using clear speech.', err);
+    await speak(text, rate, speaker);
+    return 'clear';
+  }
+}
+
+export function prepareRadio(): Promise<void> {
+  return import('./radioVoice').then((m) => m.prepareRadioVoice());
+}
+
+let stopRadio: (() => void) | null = null;
+
+/** Registered by the radio engine once it has loaded, so leaving a question can cut the call off. */
+export function bindRadioStop(fn: () => void): void {
+  stopRadio = fn;
+}
+
 export function stopSpeaking(): void {
+  radioGeneration += 1;
   if (speechSupported()) window.speechSynthesis.cancel();
+  stopRadio?.();
 }
 
 /** iOS only allows speech after a user gesture; call this from a tap handler before auto-playing prompts. */

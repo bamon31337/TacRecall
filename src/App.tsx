@@ -1,10 +1,13 @@
-import { useEffect, type ComponentType } from 'react';
-import { NavLink, Navigate, Route, Routes } from 'react-router-dom';
+import { useEffect, useRef, type ComponentType } from 'react';
+import { NavLink, Navigate, Route, Routes, useLocation } from 'react-router-dom';
+import { useSettings } from './state/hooks';
 import { AudioDrill } from './modes/AudioDrill';
 import { ConfusablesDrill } from './modes/ConfusablesDrill';
 import { Dashboard } from './modes/Dashboard';
 import { Dictionary, DictionaryItem } from './modes/Dictionary';
 import { DrillsPage } from './modes/DrillsPage';
+import { ExamPage } from './modes/ExamPage';
+import { FamiliesDrill } from './modes/FamiliesDrill';
 import { FlashcardsPage } from './modes/Flashcards';
 import { LearnNewPage, LearnPage } from './modes/LearnPage';
 import { ReviewPage, ReviewSessionPage } from './modes/ReviewPage';
@@ -22,16 +25,30 @@ const TABS: { to: string; label: string; Icon: ComponentType<{ size?: number; cl
   { to: '/lookup', label: 'Lookup', Icon: SearchIcon },
 ];
 
+function ThemeSync() {
+  const settings = useSettings();
+  useEffect(() => {
+    document.documentElement.dataset.theme = settings?.theme ?? 'system';
+  }, [settings?.theme]);
+  return null;
+}
+
 export default function App() {
+  const { pathname } = useLocation();
+  const mainRef = useRef<HTMLElement>(null);
   useEffect(() => {
     void requestPersistentStorage();
   }, []);
+  useEffect(() => {
+    mainRef.current?.scrollTo(0, 0);
+  }, [pathname]);
 
   return (
     <div className="min-h-dvh bg-paper text-ink">
+      <ThemeSync />
       {/* Centered phone column: scrollable main + always-visible tab bar. */}
       <div className="mx-auto grid h-dvh w-full max-w-md grid-rows-[1fr_auto] bg-paper">
-        <main className="pt-safe overflow-y-auto overscroll-y-contain px-4">
+        <main ref={mainRef} className="pt-safe overflow-y-auto overscroll-y-contain px-4">
           <div className="pb-6 pt-5">
             <Routes>
               <Route path="/" element={<Dashboard />} />
@@ -40,9 +57,16 @@ export default function App() {
               <Route path="/learn/cards" element={<FlashcardsPage />} />
               <Route path="/review" element={<ReviewPage />} />
               <Route path="/review/session" element={<ReviewSessionPage />} />
+              <Route path="/review/weak" element={<ReviewSessionPage kind="weak" />} />
+              <Route path="/review/misses" element={<ReviewSessionPage kind="misses" />} />
               <Route path="/test" element={<TestRunPage />} />
               <Route path="/test/new" element={<TestBuilderPage />} />
+              <Route path="/exam" element={<ExamPage />} />
               <Route path="/drills" element={<DrillsPage />} />
+              <Route path="/drills/weak" element={<Navigate to="/review/weak" replace />} />
+              <Route path="/drills/misses" element={<Navigate to="/review/misses" replace />} />
+              <Route path="/drills/typed" element={<Navigate to="/review" replace />} />
+              <Route path="/drills/families" element={<FamiliesDrill />} />
               <Route path="/drills/confusables" element={<ConfusablesDrill />} />
               <Route path="/drills/speed" element={<SpeedDrill />} />
               <Route path="/drills/audio" element={<AudioDrill />} />

@@ -1,8 +1,10 @@
 import { useEffect, useRef, useState } from 'react';
-import type { AgencyConfig, Deck, Item } from '../data/types';
+import { Link } from 'react-router-dom';
+import type { AgencyConfig, Deck, Item, Lesson } from '../data/types';
 import { saveMnemonic } from '../state/progress';
 import { updateSettings, type HookDisplay, type Settings } from '../state/settings';
 import { Button, Segmented, Switch } from './components';
+import { ChevronRightIcon } from './icons';
 
 /**
  * Memory hook editor with an explicit Save button.
@@ -91,8 +93,12 @@ export function MnemonicEditor({ item, value, compact = false }: { item: Item; v
   );
 }
 
-/** "Don't mix up with" list for an item's confusable neighbors. */
-export function ConfusableHints({ item, deck, agency }: { item: Item; deck: Deck; agency: AgencyConfig }) {
+export function lookupPath(item: Item): string {
+  return `/lookup/${encodeURIComponent(item.id)}`;
+}
+
+/** "Don't mix up with" list for an item's confusable neighbors. `linked` makes each one open its Lookup page. */
+export function ConfusableHints({ item, deck, agency, linked = false }: { item: Item; deck: Deck; agency: AgencyConfig; linked?: boolean }) {
   if (!item.confusableWith.length) return null;
   const sameMeaning = item.confusableWith
     .map((id) => deck.itemsById.get(id)!)
@@ -103,12 +109,24 @@ export function ConfusableHints({ item, deck, agency }: { item: Item; deck: Deck
       <ul className="space-y-0.5 text-muted">
         {item.confusableWith.map((id) => {
           const o = deck.itemsById.get(id)!;
-          return (
-            <li key={id}>
+          const content = (
+            <>
               <span className="font-mono font-semibold text-ink">
                 {agency.kindLabels[o.kind].singular} {o.number}
               </span>{' '}
               {o.meaning}
+            </>
+          );
+          return (
+            <li key={id}>
+              {linked ? (
+                <Link to={lookupPath(o)} className="flex items-center justify-between gap-2 py-1 hover:text-ink">
+                  <span>{content}</span>
+                  <ChevronRightIcon size={14} className="shrink-0 text-faint" />
+                </Link>
+              ) : (
+                content
+              )}
             </li>
           );
         })}
@@ -123,7 +141,8 @@ export function ConfusableHints({ item, deck, agency }: { item: Item; deck: Deck
   );
 }
 
-export function FamilyList({ item, deck, agency }: { item: Item; deck: Deck; agency: AgencyConfig }) {
+/** The item's letter-variant family. `linked` makes the other members open their Lookup page. */
+export function FamilyList({ item, deck, agency, linked = false }: { item: Item; deck: Deck; agency: AgencyConfig; linked?: boolean }) {
   const fam = deck.families.get(item.familyId)!;
   if (fam.itemIds.length < 2) return null;
   return (
@@ -134,15 +153,51 @@ export function FamilyList({ item, deck, agency }: { item: Item; deck: Deck; age
       <ul className="divide-y divide-line border-y border-line">
         {fam.itemIds.map((id) => {
           const o = deck.itemsById.get(id)!;
+          const current = o.id === item.id;
+          const row = (
+            <>
+              <span className="w-10 shrink-0 font-mono">{o.number}</span>
+              <span className="min-w-0 flex-1">{o.meaning}</span>
+            </>
+          );
           return (
-            <li key={id} className={`flex gap-3 py-1 ${o.id === item.id ? 'font-semibold text-ink' : 'text-muted'}`}>
-              <span className="w-10 font-mono">{o.number}</span>
-              {o.meaning}
+            <li key={id}>
+              {linked && !current ? (
+                <Link to={lookupPath(o)} className="flex items-center gap-3 py-2 text-muted hover:text-ink">
+                  {row}
+                  <ChevronRightIcon size={14} className="shrink-0 text-faint" />
+                </Link>
+              ) : (
+                <span className={`flex gap-3 ${linked ? 'py-2' : 'py-1'} ${current ? 'font-semibold text-ink' : 'text-muted'}`}>{row}</span>
+              )}
             </li>
           );
         })}
       </ul>
     </div>
+  );
+}
+
+/** The agency's memory rules (odd/even and so on), each one collapsed to its title. */
+export function RulesList({ lessons }: { lessons: Lesson[] }) {
+  return (
+    <ul className="divide-y divide-line rounded-md border border-line bg-surface">
+      {lessons.map((l) => (
+        <li key={l.id}>
+          <details className="group px-4 py-3">
+            <summary className="flex cursor-pointer list-none items-center justify-between gap-2 text-[15px] font-semibold text-ink">
+              {l.title}
+              <ChevronRightIcon size={16} className="shrink-0 text-faint transition group-open:rotate-90" />
+            </summary>
+            <ul className="mt-2 list-disc space-y-1 pl-5 text-sm text-muted">
+              {l.body.map((b) => (
+                <li key={b}>{b}</li>
+              ))}
+            </ul>
+          </details>
+        </li>
+      ))}
+    </ul>
   );
 }
 

@@ -85,20 +85,6 @@ export const RadioIcon = (p: IconProps) => (
   </Svg>
 );
 
-export const LockIcon = (p: IconProps) => (
-  <Svg {...p}>
-    <rect x="5" y="10.5" width="14" height="10" rx="1.5" />
-    <path d="M8 10.5V7.5a4 4 0 0 1 8 0v3" />
-  </Svg>
-);
-
-export const UnlockIcon = (p: IconProps) => (
-  <Svg {...p}>
-    <rect x="5" y="10.5" width="14" height="10" rx="1.5" />
-    <path d="M8 10.5V7.5a4 4 0 0 1 7.6-1.7" />
-  </Svg>
-);
-
 export const CheckIcon = (p: IconProps) => (
   <Svg {...p}>
     <path d="m5 12.5 4.5 4.5L19 7.5" />
@@ -131,13 +117,6 @@ export const ScaleIcon = (p: IconProps) => (
   </Svg>
 );
 
-export const BandageIcon = (p: IconProps) => (
-  <Svg {...p}>
-    <rect x="2.5" y="8.5" width="19" height="7" rx="3.5" transform="rotate(-45 12 12)" />
-    <path d="M10.5 10.5h.01M13.5 13.5h.01M13.5 10.5h.01M10.5 13.5h.01" />
-  </Svg>
-);
-
 export const StopwatchIcon = (p: IconProps) => (
   <Svg {...p}>
     <circle cx="12" cy="13.5" r="7.5" />
@@ -152,10 +131,9 @@ export const CardsIcon = (p: IconProps) => (
   </Svg>
 );
 
-export const ClipboardIcon = (p: IconProps) => (
+export const FamilyIcon = (p: IconProps) => (
   <Svg {...p}>
-    <rect x="5" y="4.5" width="14" height="16.5" rx="1.5" />
-    <path d="M9 4.5V3h6v1.5" />
-    <path d="m8.5 11 1.5 1.5 3-3M8.5 16.5h7" />
+    <rect x="3" y="4" width="11" height="7.5" rx="1.2" />
+    <rect x="8" y="13" width="13" height="7.5" rx="1.2" />
   </Svg>
 );

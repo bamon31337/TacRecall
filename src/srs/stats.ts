@@ -6,6 +6,29 @@ import type { CardRecord, ReviewRecord } from './types';
 
 export type MasteryLevel = 'new' | 'learning' | 'familiar' | 'strong';
 
+/** Ordered weakest → strongest. Mastery requires both directions (number↔meaning). */
+export const MASTERY_LEVELS: MasteryLevel[] = ['new', 'learning', 'familiar', 'strong'];
+
+export const MASTERY_COPY: Record<MasteryLevel, { label: string; short: string }> = {
+  new: { label: 'New', short: 'Not practiced yet' },
+  learning: { label: 'Learning', short: 'Started, but not yet remembered after a gap' },
+  familiar: { label: 'Familiar', short: 'Remembered after a gap of days' },
+  strong: { label: 'Strong', short: 'Remembered over several weeks' },
+};
+
+/**
+ * FSRS stability (days until recall drops to 90%) needed for each level.
+ * One Learn sitting leaves a card around 2 days, a first successful spaced review lifts it to 7–11, a second to 25+.
+ */
+export const FAMILIAR_STABILITY_DAYS = 5;
+export const STRONG_STABILITY_DAYS = 21;
+
+export type MasteryCounts = Record<MasteryLevel, number>;
+
+export function emptyMasteryCounts(): MasteryCounts {
+  return { new: 0, learning: 0, familiar: 0, strong: 0 };
+}
+
 export function itemCards(item: Item, cards: Map<string, CardRecord>): (CardRecord | undefined)[] {
   return DIRECTIONS.map((d) => cards.get(cardId(item.id, d)));
 }
@@ -16,18 +39,43 @@ export function itemRecall(item: Item, cards: Map<string, CardRecord>, at: Date)
   return rs.reduce((a, b) => a + b, 0) / rs.length;
 }
 
+/** Mastery of one direction (one card). A card that exists but was never answered is still new. */
+export function cardLevel(card: CardRecord | undefined): MasteryLevel {
+  if (!card || card.fsrs.state === State.New) return 'new';
+  if (card.fsrs.state !== State.Review || card.fsrs.stability < FAMILIAR_STABILITY_DAYS) return 'learning';
+  return card.fsrs.stability >= STRONG_STABILITY_DAYS ? 'strong' : 'familiar';
+}
+
+/** An item is only as strong as its weaker direction; once either direction is practiced it is at least Learning. */
 export function masteryLevel(item: Item, cards: Map<string, CardRecord>): MasteryLevel {
-  const cs = itemCards(item, cards);
-  if (cs.every((c) => !c)) return 'new';
-  if (cs.some((c) => !c || c.fsrs.state !== State.Review)) return 'learning';
-  const minStability = Math.min(...cs.map((c) => c!.fsrs.stability));
-  return minStability >= 14 ? 'strong' : 'familiar';
+  const levels = itemCards(item, cards).map(cardLevel);
+  if (levels.every((l) => l === 'new')) return 'new';
+  const weakest = Math.min(...levels.map((l) => MASTERY_LEVELS.indexOf(l)));
+  return MASTERY_LEVELS[Math.max(weakest, MASTERY_LEVELS.indexOf('learning'))];
+}
+
+/** Familiar or Strong — both directions are out of the learning steps. */
+export function isSolid(level: MasteryLevel): boolean {
+  return level === 'familiar' || level === 'strong';
+}
+
+export function masteryBreakdown(items: Item[], cards: Map<string, CardRecord>): MasteryCounts {
+  const counts = emptyMasteryCounts();
+  for (const item of items) counts[masteryLevel(item, cards)]++;
+  return counts;
+}
+
+export function solidCount(counts: MasteryCounts): number {
+  return counts.familiar + counts.strong;
 }
 
 export interface CategoryStats {
   category: Category;
   total: number;
+  /** Items that have been started (at least one card exists). Prefer mastery counts for display. */
   introduced: number;
+  mastery: MasteryCounts;
+  solid: number;
   recall: number;
   recallAtExam: number | null;
 }
@@ -35,11 +83,14 @@ export interface CategoryStats {
 export function categoryStats(deck: Deck, cards: Map<string, CardRecord>, now: Date, exam: Date | null): CategoryStats[] {
   return deck.categories.map((category) => {
     const items = deck.items.filter((i) => i.categoryId === category.id);
+    const mastery = masteryBreakdown(items, cards);
     const avg = (at: Date) => items.reduce((s, i) => s + itemRecall(i, cards, at), 0) / Math.max(1, items.length);
     return {
       category,
       total: items.length,
       introduced: items.filter((i) => itemCards(i, cards).some(Boolean)).length,
+      mastery,
+      solid: solidCount(mastery),
       recall: avg(now),
       recallAtExam: exam && exam > now ? avg(exam) : null,
     };
@@ -123,13 +174,26 @@ export function reviewForecast(cards: CardRecord[], now: Date, learnAheadMs = LE
   return { readyNow, laterToday, nextAt };
 }
 
-/** A category's speed drill unlocks once every card in it has graduated and predicted recall is high. */
-export function speedDrillUnlocked(deck: Deck, categoryId: string, cards: Map<string, CardRecord>, now: Date): boolean {
+/**
+ * A category is ready for speed practice once every item in it is solid both ways and predicted recall is high.
+ * The speed drill stays available either way; this only decides whether to warn first.
+ */
+export function speedDrillReady(deck: Deck, categoryId: string, cards: Map<string, CardRecord>, now: Date): boolean {
   const items = deck.items.filter((i) => i.categoryId === categoryId);
   if (!items.length) return false;
-  for (const item of items) {
-    if (itemCards(item, cards).some((c) => !c || c.fsrs.state !== State.Review)) return false;
-  }
+  if (!items.every((i) => isSolid(masteryLevel(i, cards)))) return false;
   const recall = items.reduce((s, i) => s + itemRecall(i, cards, now), 0) / items.length;
   return recall >= 0.85;
+}
+
+/** Correct and missed answers per card, from the answer log. */
+export function answerCounts(reviews: ReviewRecord[], id: string): { right: number; missed: number } {
+  let right = 0;
+  let missed = 0;
+  for (const r of reviews) {
+    if (r.cardId !== id) continue;
+    if (r.outcome === 'wrong') missed++;
+    else right++;
+  }
+  return { right, missed };
 }

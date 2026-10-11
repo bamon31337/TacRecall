@@ -1,17 +1,16 @@
 import { useState } from 'react';
-import { Link, useNavigate, useSearchParams } from 'react-router-dom';
+import { Link } from 'react-router-dom';
 import { speak, speakableMeaning, speakableNumber, speechSupported } from '../audio/speech';
-import type { AgencyConfig, Chunk, Deck, Item, Lesson } from '../data/types';
+import type { Chunk, Item, Lesson } from '../data/types';
 import { cardId, DIRECTIONS } from '../data/types';
-import { encodeSpec, FULL_TEST } from '../srs/practice';
 import { interleave, introducedItemIds, itemsIntroducedToday, nextChunk } from '../srs/queue';
+import { reviewForecast } from '../srs/stats';
 import { useAgencyData, type AgencyData } from '../state/hooks';
 import { introduceItems } from '../state/progress';
 import { updateSettings } from '../state/settings';
 import {
   Button,
   CategoryTag,
-  inputCls,
   ItemImage,
   ItemNumber,
   LinkButton,
@@ -20,10 +19,9 @@ import {
   Panel,
   ProgressBar,
   Section,
-  Segmented,
 } from '../ui/components';
 import { ChevronRightIcon, SpeakerIcon } from '../ui/icons';
-import { ConfusableHints, DisplayOptions, FamilyList, MnemonicEditor } from '../ui/ItemExtras';
+import { ConfusableHints, FamilyList, MnemonicEditor, RulesList } from '../ui/ItemExtras';
 import { QuizRunner, type SessionSummary } from './QuizRunner';
 import { SessionDone } from './SessionDone';
 
@@ -33,150 +31,93 @@ export function LearnPage() {
   return <LearnHub data={data} />;
 }
 
-/** Scope choices shared by flashcards: everything, one list, or one category. */
-export function scopeChoices(deck: Deck, agency: AgencyConfig): { value: string; label: string; categoryIds: string[] }[] {
-  return [
-    { value: 'all', label: 'Everything', categoryIds: [] },
-    ...(['signal', 'code'] as const).map((k) => ({
-      value: `kind:${k}`,
-      label: `All ${agency.kindLabels[k].plural.toLowerCase()}`,
-      categoryIds: deck.categories.filter((c) => c.kind === k).map((c) => c.id),
-    })),
-    ...deck.categories.map((c) => ({ value: c.id, label: c.name, categoryIds: [c.id] })),
-  ];
-}
-
 function LearnHub({ data }: { data: AgencyData }) {
-  const { deck, agency, settings, cardList } = data;
-  const navigate = useNavigate();
+  const { deck, settings, cardList } = data;
+  const now = new Date();
   const introduced = introducedItemIds(cardList);
   const chunk = nextChunk(deck, introduced);
-  const learnedToday = itemsIntroducedToday(cardList, new Date());
-  const [cardScope, setCardScope] = useState('all');
-  const [cardSet, setCardSet] = useState<'learned' | 'all'>(introduced.size ? 'learned' : 'all');
-  const [front, setFront] = useState<'number' | 'meaning'>('number');
-  const scopes = scopeChoices(deck, agency);
-
-  const openCards = () => {
-    const cats = scopes.find((s) => s.value === cardScope)!.categoryIds;
-    const p = new URLSearchParams({ set: cardSet, front });
-    if (cats.length) p.set('cats', cats.join(','));
-    navigate(`/learn/cards?${p}`);
-  };
+  const learnedToday = itemsIntroducedToday(cardList, now);
+  const goal = settings.newItemsPerDay;
+  const leftToday = Math.max(0, goal - learnedToday);
+  const readyReviews = reviewForecast(cardList, now).readyNow;
+  const setNumber = chunk ? deck.chunks.findIndex((c) => c.id === chunk.id) + 1 : deck.chunks.length;
 
   return (
     <div className="flex flex-col gap-6">
       <div>
         <PageHeader title="Learn" />
         <p className="text-[15px] text-muted">
-          Meet items for the first time: read each one, make a memory hook, then answer a quick check. After that the item moves to{' '}
+          First meeting only. Each set shows a few new items, lets you write a memory hook, then checks you both ways. After that they live
+          on{' '}
           <Link to="/review" className="font-semibold text-ink underline decoration-line underline-offset-2">
             Review
           </Link>
-          , which brings it back right before you'd forget it.
+          , which brings them back on a schedule. Tests and the final exam are there too — not here.
         </p>
       </div>
 
-      <Section title="Next new set" right={`new today ${learnedToday}/${settings.newItemsPerDay}`}>
+      <Section title="Your next set" right={chunk ? `set ${setNumber} of ${deck.chunks.length}` : undefined}>
         {chunk ? (
           <Panel className="flex flex-col gap-3">
             <div>
               <p className="font-semibold text-ink">{deck.categoriesById.get(chunk.categoryId)!.name}</p>
               <p className="mt-0.5 font-mono text-sm text-muted">{chunk.itemIds.map((id) => deck.itemsById.get(id)!.number).join(' · ')}</p>
             </div>
-            <LinkButton to="/learn/new">
+            <LinkButton to="/learn/new" variant={readyReviews && !leftToday ? 'secondary' : 'primary'}>
               Start, {chunk.itemIds.length} item{chunk.itemIds.length === 1 ? '' : 's'}
             </LinkButton>
+            <p className="text-xs text-muted">
+              We pick the next unread set in a fixed order so you don&apos;t have to. Letter variants stay together (28, 28A–28D), and
+              signals and codes take turns. Picking a favorite category yourself would make a handful feel easy without making them last.
+            </p>
           </Panel>
         ) : (
           <Panel>
-            <p className="font-semibold text-ink">You've met every item.</p>
-            <p className="mt-1 text-sm text-muted">Reviews and practice tests keep them fresh.</p>
+            <p className="font-semibold text-ink">You've met all {deck.items.length} items.</p>
+            <p className="mt-1 text-sm text-muted">Review keeps them fresh. Try the final exam to see where you stand.</p>
           </Panel>
         )}
       </Section>
 
-      <Section title="Or pick a category">
-        <ul className="divide-y divide-line rounded-md border border-line bg-surface">
-          {deck.categories.map((c) => {
-            const items = deck.items.filter((i) => i.categoryId === c.id);
-            const learned = items.filter((i) => introduced.has(i.id)).length;
-            const complete = learned === items.length;
-            return (
-              <li key={c.id}>
-                <Link
-                  to={complete ? `/learn/cards?set=all&front=number&cats=${c.id}` : `/learn/new?category=${c.id}`}
-                  className="flex items-center gap-3 px-4 py-3 hover:bg-sunken"
-                >
-                  <span className="min-w-0 flex-1">
-                    <span className="flex justify-between gap-2 text-[15px] text-ink">
-                      <span className="truncate">{c.name}</span>
-                      <span className="shrink-0 font-mono text-xs text-muted">
-                        {learned}/{items.length}
-                      </span>
-                    </span>
-                    <ProgressBar value={learned / items.length} className="mt-1.5" />
-                  </span>
-                  <span className="w-16 shrink-0 text-right text-xs font-semibold text-accent">{complete ? 'Cards' : 'Learn'}</span>
-                  <ChevronRightIcon size={16} className="shrink-0 text-faint" />
-                </Link>
-              </li>
-            );
-          })}
-        </ul>
-      </Section>
+      {chunk && (
+        <Section title="Daily goal" right={`${Math.min(learnedToday, goal)} of ${goal} new today`}>
+          <ProgressBar value={learnedToday / goal} neutral />
+          <p className="mt-2 text-sm text-muted">
+            {leftToday
+              ? `Home's Learn number is this leftover: ${leftToday} of today's ${goal}. `
+              : "Today's new-item goal is done. You can keep going, but extra time is better spent on Review. "}
+            Spreading new items over several days helps them stick. Change the goal in Settings.
+          </p>
+          {readyReviews > 0 && (
+            <Link to="/review" className="mt-3 flex items-center justify-between rounded-md border border-line bg-surface px-4 py-3 text-sm">
+              <span className="text-ink">
+                <span className="font-semibold">{readyReviews} review question{readyReviews === 1 ? '' : 's'}</span> ready. Do those first;
+                they're the ones about to slip.
+              </span>
+              <ChevronRightIcon size={16} className="shrink-0 text-faint" />
+            </Link>
+          )}
+        </Section>
+      )}
 
       <Section title="Flashcards">
         <Panel className="flex flex-col gap-3">
-          <p className="text-sm text-muted">Flip through cards with no scoring and no effect on your schedule. Good for a first look or a quick refresh.</p>
-          <select className={inputCls} value={cardScope} onChange={(e) => setCardScope(e.target.value)} aria-label="Which cards">
-            {scopes.map((s) => (
-              <option key={s.value} value={s.value}>
-                {s.label}
-              </option>
-            ))}
-          </select>
-          <Segmented
-            value={cardSet}
-            onChange={setCardSet}
-            options={[
-              { value: 'learned', label: "Ones I've learned" },
-              { value: 'all', label: 'Include new ones' },
-            ]}
-          />
-          <Segmented
-            value={front}
-            onChange={setFront}
-            options={[
-              { value: 'number', label: 'Show number first' },
-              { value: 'meaning', label: 'Show meaning first' },
-            ]}
-          />
-          <Button variant="secondary" onClick={openCards}>
-            Open flashcards
-          </Button>
-        </Panel>
-      </Section>
-
-      <Section title="Test yourself">
-        <div className="flex flex-col gap-2">
-          <LinkButton to={`/test?${encodeSpec(FULL_TEST)}`} variant="secondary">
-            Full test, all {deck.items.length} items
-          </LinkButton>
-          <LinkButton to="/test/new" variant="secondary">
-            Build a custom test
-          </LinkButton>
-          <p className="text-xs text-muted">
-            Tests ask each item once and show your score by category. Answers on items you've already learned update your review schedule;
-            items you haven't learned yet are only scored.
+          <p className="text-sm text-muted">
+            A shuffle of all {deck.items.length} signals and codes. Flip to check yourself, then swipe or tap to the next one. Nothing here changes your schedule, and you can
+            reshuffle whenever you want. Pictures and memory hooks follow{' '}
+            <Link to="/settings" className="font-semibold text-ink underline decoration-line underline-offset-2">
+              Settings
+            </Link>
+            .
           </p>
-        </div>
+          <LinkButton to="/learn/cards" variant="secondary">
+            Open flashcards
+          </LinkButton>
+        </Panel>
       </Section>
 
-      <Section title="While studying">
-        <Panel>
-          <DisplayOptions settings={settings} />
-        </Panel>
+      <Section title="Rules to remember">
+        <RulesList lessons={deck.lessons} />
       </Section>
     </div>
   );
@@ -184,11 +125,9 @@ function LearnHub({ data }: { data: AgencyData }) {
 
 export function LearnNewPage() {
   const data = useAgencyData();
-  const [params] = useSearchParams();
-  const categoryId = params.get('category') ?? undefined;
   const [round, setRound] = useState(0);
   if (!data) return <Loading />;
-  return <LearnSession key={`${categoryId}-${round}`} data={data} categoryId={categoryId} onNext={() => setRound((r) => r + 1)} />;
+  return <LearnSession key={round} data={data} onNext={() => setRound((r) => r + 1)} />;
 }
 
 function lessonsFor(data: AgencyData, chunk: Chunk): Lesson[] {
@@ -200,9 +139,9 @@ function lessonsFor(data: AgencyData, chunk: Chunk): Lesson[] {
 
 type Phase = 'gate' | 'lessons' | 'intro' | 'quiz' | 'done';
 
-function LearnSession({ data, categoryId, onNext }: { data: AgencyData; categoryId?: string; onNext: () => void }) {
+function LearnSession({ data, onNext }: { data: AgencyData; onNext: () => void }) {
   const { deck, settings } = data;
-  const [chunk] = useState(() => nextChunk(deck, introducedItemIds(data.cardList), categoryId));
+  const [chunk] = useState(() => nextChunk(deck, introducedItemIds(data.cardList)));
   const [lessons] = useState(() => (chunk ? lessonsFor(data, chunk) : []));
   const overQuota = itemsIntroducedToday(data.cardList, new Date()) >= settings.newItemsPerDay;
   const [phase, setPhase] = useState<Phase>(() => (overQuota ? 'gate' : lessons.length ? 'lessons' : 'intro'));
@@ -216,9 +155,7 @@ function LearnSession({ data, categoryId, onNext }: { data: AgencyData; category
       <div className="flex flex-col gap-4">
         <PageHeader title="Learn" back="/learn" />
         <Panel>
-          <p className="font-semibold text-ink">
-            {categoryId ? `Every item in ${deck.categoriesById.get(categoryId)?.name ?? 'this category'} is learned.` : "You've met every item."}
-          </p>
+          <p className="font-semibold text-ink">You've met every item.</p>
           <p className="mt-1 text-muted">Keep up with reviews and tests to lock them in.</p>
         </Panel>
         <LinkButton to="/review">Go to Review</LinkButton>
@@ -231,7 +168,6 @@ function LearnSession({ data, categoryId, onNext }: { data: AgencyData; category
 
   const items = chunk.itemIds.map((id) => deck.itemsById.get(id)!);
   const category = deck.categoriesById.get(chunk.categoryId)!;
-  const moreInCategory = categoryId ? nextChunk(deck, new Set([...introducedItemIds(data.cardList), ...chunk.itemIds]), categoryId) : null;
 
   const startQuiz = async () => {
     await introduceItems(items);
@@ -331,6 +267,10 @@ function LearnSession({ data, categoryId, onNext }: { data: AgencyData; category
     );
   }
 
+  const now = new Date();
+  const hasMore = nextChunk(deck, introducedItemIds(data.cardList)) !== null;
+  const goalLeft = settings.newItemsPerDay - itemsIntroducedToday(data.cardList, now);
+  const reviewsReady = reviewForecast(data.cardList, now).readyNow;
   return (
     <div className="flex flex-col gap-4">
       <PageHeader title="Learn" />
@@ -338,11 +278,23 @@ function LearnSession({ data, categoryId, onNext }: { data: AgencyData; category
         data={data}
         summary={summary!}
         title={`${category.name}: new set done`}
-        note="These items are now in your reviews and will come back on their own schedule."
+        note={`These items now come back in Review, first in a day or two. They count as remembered both ways once you get them right after that gap.${
+          hasMore && goalLeft <= 0 ? " That's today's goal for new items done." : ''
+        }`}
       >
-        {(!categoryId || moreInCategory) && <Button onClick={onNext}>Learn the next set</Button>}
-        <LinkButton to="/learn" variant="secondary">
-          Back to Learn
+        {hasMore && goalLeft > 0 && <Button onClick={onNext}>Learn the next set</Button>}
+        {reviewsReady > 0 && (
+          <LinkButton to="/review/session" variant={hasMore && goalLeft > 0 ? 'secondary' : 'primary'}>
+            Review {reviewsReady} ready question{reviewsReady === 1 ? '' : 's'}
+          </LinkButton>
+        )}
+        {hasMore && goalLeft <= 0 && (
+          <Button variant="secondary" onClick={onNext}>
+            Learn another set anyway
+          </Button>
+        )}
+        <LinkButton to="/" variant="ghost">
+          Back to Home
         </LinkButton>
       </SessionDone>
     </div>
@@ -362,7 +314,7 @@ function IntroCard({ data, item }: { data: AgencyData; item: Item }) {
             type="button"
             className="p-2 text-muted hover:text-ink"
             aria-label="Hear it"
-            onClick={() => void speak(`${label} ${speakableNumber(item.number)}. ${speakableMeaning(item.meaning)}`, settings.speechRate)}
+            onClick={() => void speak(`${label} ${speakableNumber(item.number)}. ${speakableMeaning(item.meaning)}`, settings.speechRate, settings.speaker)}
           >
             <SpeakerIcon size={22} />
           </button>

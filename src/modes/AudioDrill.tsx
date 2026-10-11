@@ -1,6 +1,6 @@
 import { useState } from 'react';
-import { unlockAudio, type StaticLevel } from '../audio/radio';
-import { speechSupported, unlockSpeech } from '../audio/speech';
+import { unlockAudio } from '../audio/radio';
+import { prepareRadio, speechSupported, unlockSpeech } from '../audio/speech';
 import type { Direction } from '../data/types';
 import { shuffle } from '../srs/questions';
 import { dueCards, interleave } from '../srs/queue';
@@ -11,12 +11,7 @@ import { SessionDone } from './SessionDone';
 
 const ROUND_SIZE = 15;
 
-const PROFILES: { id: string; name: string; desc: string; rate: number; staticLevel: StaticLevel }[] = [
-  { id: 'recruit', name: 'Recruit', desc: 'Clear voice, normal speed', rate: 1, staticLevel: 'off' },
-  { id: 'standard', name: 'Standard', desc: 'Faster, light static', rate: 1.25, staticLevel: 'light' },
-  { id: 'fast', name: 'Fast Track', desc: 'Fast, heavy static', rate: 1.5, staticLevel: 'heavy' },
-];
-
+type Channel = 'clear' | 'radio';
 type DirChoice = Direction | 'mixed';
 
 export function AudioDrill() {
@@ -26,11 +21,11 @@ export function AudioDrill() {
 }
 
 function AudioInner({ data }: { data: AgencyData }) {
-  const [profileId, setProfileId] = useState('recruit');
+  const [channel, setChannel] = useState<Channel>('radio');
   const [dir, setDir] = useState<DirChoice>('mixed');
   const [queue, setQueue] = useState<string[] | null>(null);
   const [summary, setSummary] = useState<SessionSummary | null>(null);
-  const profile = PROFILES.find((p) => p.id === profileId)!;
+  const [busy, setBusy] = useState(false);
 
   if (!speechSupported()) {
     return (
@@ -44,14 +39,22 @@ function AudioInner({ data }: { data: AgencyData }) {
   const eligible = data.cardList.filter((c) => dir === 'mixed' || c.direction === dir);
 
   const start = () => {
-    // Speech and Web Audio must be unlocked inside a tap on iOS.
+    // Speech and Web Audio must be unlocked inside a tap on iOS, before any await.
     unlockSpeech();
     unlockAudio();
-    const now = new Date();
-    const due = new Set(dueCards(eligible, now).map((c) => c.id));
-    const ordered = [...shuffle(eligible.filter((c) => due.has(c.id))), ...shuffle(eligible.filter((c) => !due.has(c.id)))];
-    setSummary(null);
-    setQueue(interleave(ordered.slice(0, ROUND_SIZE).map((c) => c.id)));
+    setBusy(true);
+    void (async () => {
+      try {
+        if (channel === 'radio') await prepareRadio();
+        const now = new Date();
+        const due = new Set(dueCards(eligible, now).map((c) => c.id));
+        const ordered = [...shuffle(eligible.filter((c) => due.has(c.id))), ...shuffle(eligible.filter((c) => !due.has(c.id)))];
+        setSummary(null);
+        setQueue(interleave(ordered.slice(0, ROUND_SIZE).map((c) => c.id)));
+      } finally {
+        setBusy(false);
+      }
+    })();
   };
 
   if (summary) {
@@ -77,13 +80,13 @@ function AudioInner({ data }: { data: AgencyData }) {
   if (queue) {
     return (
       <div className="flex flex-col gap-4">
-        <PageHeader title="Radio ear training" back="/drills" right={<span className="text-sm text-muted">{profile.name}</span>} />
+        <PageHeader title="Radio ear training" back="/drills" right={<span className="text-sm text-muted">{channel === 'radio' ? 'Radio' : 'Clear'}</span>} />
         <QuizRunner
           key={queue.join()}
           data={data}
           initialQueue={queue}
           mode="audio"
-          audio={{ staticLevel: profile.staticLevel, rate: profile.rate }}
+          audio={{ channel, rate: 1 }}
           onFinish={setSummary}
         />
       </div>
@@ -94,12 +97,20 @@ function AudioInner({ data }: { data: AgencyData }) {
     <div className="flex flex-col gap-4">
       <PageHeader title="Radio ear training" back="/drills" />
       <p className="text-[15px] text-muted">
-        Hear it the way it comes over the radio. Turn your volume up. Only items you've already learned are used.
+        Hear the call and answer. Clear is this phone&apos;s voice. Radio is a dispatcher through a handheld speaker, with hiss and a squelch
+        tail. The speaker (female or male) is in Settings. Only items you&apos;ve already learned are used.
       </p>
       <Panel className="flex flex-col gap-4">
         <div>
-          <span className="label mb-1.5 block">Radio conditions</span>
-          <Segmented value={profileId} onChange={setProfileId} options={PROFILES.map((p) => ({ value: p.id, label: p.name, sub: p.desc }))} />
+          <span className="label mb-1.5 block">How it sounds</span>
+          <Segmented
+            value={channel}
+            onChange={setChannel}
+            options={[
+              { value: 'clear', label: 'Clear', sub: 'Phone voice' },
+              { value: 'radio', label: 'Radio', sub: 'On the air' },
+            ]}
+          />
         </div>
         <label className="block">
           <span className="label mb-1.5 block">You hear</span>
@@ -109,8 +120,8 @@ function AudioInner({ data }: { data: AgencyData }) {
             <option value="reverse">The meaning, you answer the number</option>
           </select>
         </label>
-        <Button onClick={start} disabled={!eligible.length}>
-          Start ({Math.min(ROUND_SIZE, eligible.length)} calls)
+        <Button onClick={start} disabled={!eligible.length || busy}>
+          {busy && channel === 'radio' ? 'Getting the radio voice ready…' : `Start (${Math.min(ROUND_SIZE, eligible.length)} calls)`}
         </Button>
         {!eligible.length && <p className="text-sm text-muted">Learn some items first.</p>}
       </Panel>

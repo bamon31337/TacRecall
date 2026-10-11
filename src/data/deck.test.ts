@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { AGENCIES, getDeck } from '../agencies/registry';
+import { lookalikeGroups } from '../modes/ConfusablesDrill';
 import { parseNumber } from './buildDeck';
 import { cardId, parseCardId } from './types';
 
@@ -37,6 +38,17 @@ describe('BSSA deck', () => {
   it('flags identical meanings across kinds as confusable', () => {
     expect(deck.itemsById.get('bssa:signal:53')?.confusableWith).toContain('bssa:code:76');
     expect(deck.itemsById.get('bssa:code:76')?.confusableWith).toContain('bssa:signal:53');
+  });
+
+  it('keeps look-alikes distinct from letter families', () => {
+    const groups = lookalikeGroups(deck);
+    const familyKeys = new Set(
+      [...deck.families.values()].filter((f) => f.itemIds.length > 1).map((f) => [...f.itemIds].sort().join('|')),
+    );
+    for (const ids of groups) expect(familyKeys.has([...ids].sort().join('|'))).toBe(false);
+    expect(groups.some((ids) => ids.includes('bssa:code:28'))).toBe(false);
+    expect(groups.some((ids) => ids.includes('bssa:signal:53') && ids.includes('bssa:code:76'))).toBe(true);
+    expect(groups.some((ids) => ids.includes('bssa:signal:7') && ids.includes('bssa:signal:11A'))).toBe(true);
   });
 
   it('includes manual confusable groups', () => {

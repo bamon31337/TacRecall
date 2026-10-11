@@ -1,12 +1,13 @@
 import { useEffect, useRef, useState } from 'react';
-import { State } from 'ts-fsrs';
+import type { Deck } from '../data/types';
 import { cardId, DIRECTIONS } from '../data/types';
-import { interleave } from '../srs/queue';
-import { itemCards, itemRecall, speedDrillUnlocked } from '../srs/stats';
+import { interleave, introducedItemIds } from '../srs/queue';
+import { isSolid, itemRecall, masteryLevel, speedDrillReady } from '../srs/stats';
+import type { CardRecord } from '../srs/types';
 import { useAgencyData, type AgencyData } from '../state/hooks';
 import { loadSettings, updateSettings } from '../state/settings';
 import { Button, inputCls, LinkButton, Loading, PageHeader, Panel, pct, ProgressBar, Section, Segmented } from '../ui/components';
-import { CheckIcon, CrossIcon, LockIcon, UnlockIcon } from '../ui/icons';
+import { CheckIcon, CrossIcon } from '../ui/icons';
 import { QuizRunner } from './QuizRunner';
 
 const ROUND_MS = 60_000;
@@ -32,18 +33,30 @@ interface Run {
   queue: string[];
 }
 
+/** Started categories in this selection are all solid, with high predicted recall. */
+function selectionReady(deck: Deck, cards: Map<string, CardRecord>, now: Date, selected: string, introduced: Set<string>): boolean {
+  const categories = deck.categories.filter(
+    (c) => (selected === 'all' || c.id === selected) && deck.items.some((i) => i.categoryId === c.id && introduced.has(i.id)),
+  );
+  return categories.length > 0 && categories.every((c) => speedDrillReady(deck, c.id, cards, now));
+}
+
 function SpeedInner({ data }: { data: AgencyData }) {
-  const { deck, cards, settings } = data;
+  const { deck, cards, cardList, settings } = data;
   const now = new Date();
-  const unlocked = deck.categories.filter((c) => speedDrillUnlocked(deck, c.id, cards, now));
+  const introduced = introducedItemIds(cardList);
   const [selected, setSelected] = useState<string>('all');
   const [profile, setProfile] = useState<ProfileId>('recruit');
   const [run, setRun] = useState<Run | null>(null);
   const [result, setResult] = useState<{ score: number; best: number; isBest: boolean } | null>(null);
 
+  const startedItems = deck.items.filter((i) => introduced.has(i.id) && (selected === 'all' || i.categoryId === selected));
+  const warn = startedItems.length > 0 && !selectionReady(deck, cards, now, selected, introduced);
+
   const start = () => {
-    const categoryIds = selected === 'all' ? unlocked.map((c) => c.id) : [selected];
-    const ids = deck.items.filter((i) => categoryIds.includes(i.categoryId)).flatMap((i) => DIRECTIONS.map((d) => cardId(i.id, d)));
+    if (!startedItems.length) return;
+    const categoryIds = [...new Set(startedItems.map((i) => i.categoryId))];
+    const ids = startedItems.flatMap((i) => DIRECTIONS.map((d) => cardId(i.id, d)));
     const queue = Array.from({ length: 6 }, () => interleave(ids)).flat();
     setResult(null);
     setRun({ categoryIds, key: `${deck.agencyId}:${selected}:${profile}`, profile, queue });
@@ -78,60 +91,64 @@ function SpeedInner({ data }: { data: AgencyData }) {
         </Panel>
       )}
 
-      {unlocked.length === 0 ? (
-        <Panel>
-          <p className="font-semibold text-ink">No categories unlocked yet</p>
-          <p className="mt-1 text-sm text-muted">
-            A category unlocks when all of its items have graduated from learning and your predicted recall is at least 85%. Speed only
-            helps once answers are accurate.
+      <Panel className="flex flex-col gap-4">
+        <label className="block">
+          <span className="label mb-1.5 block">Category</span>
+          <select value={selected} onChange={(e) => setSelected(e.target.value)} className={inputCls}>
+            <option value="all">All started</option>
+            {deck.categories.map((c) => (
+              <option key={c.id} value={c.id}>
+                {c.name}
+              </option>
+            ))}
+          </select>
+        </label>
+        <div>
+          <span className="label mb-1.5 block">Pace</span>
+          <Segmented
+            value={profile}
+            onChange={setProfile}
+            options={PROFILES.map((p) => ({ value: p.id, label: p.name, sub: `${p.perQuestionMs / 1000}s each` }))}
+          />
+        </div>
+        <p className="text-xs text-muted">
+          Best: {settings.speedBests[`${deck.agencyId}:${selected}:${profile}`] ?? 0}. 60 seconds, {MAX_STRIKES} strikes. Only items you&apos;ve
+          already learned.
+        </p>
+        {startedItems.length === 0 ? (
+          <p className="text-sm text-ink">
+            {selected === 'all'
+              ? 'Learn a set first. This round only uses items you have already met, so it does not skip the first lesson.'
+              : 'Nothing in this category is learned yet. Learn it first, then come back.'}
           </p>
-        </Panel>
-      ) : (
-        <Panel className="flex flex-col gap-4">
-          <label className="block">
-            <span className="label mb-1.5 block">Category</span>
-            <select value={selected} onChange={(e) => setSelected(e.target.value)} className={inputCls}>
-              <option value="all">All unlocked ({unlocked.length})</option>
-              {unlocked.map((c) => (
-                <option key={c.id} value={c.id}>
-                  {c.name}
-                </option>
-              ))}
-            </select>
-          </label>
-          <div>
-            <span className="label mb-1.5 block">Pace</span>
-            <Segmented
-              value={profile}
-              onChange={setProfile}
-              options={PROFILES.map((p) => ({ value: p.id, label: p.name, sub: `${p.perQuestionMs / 1000}s each` }))}
-            />
-          </div>
-          <p className="text-xs text-muted">
-            Best: {settings.speedBests[`${deck.agencyId}:${selected}:${profile}`] ?? 0}. 60 seconds, {MAX_STRIKES} strikes.
-          </p>
-          <Button onClick={start}>Start</Button>
-        </Panel>
-      )}
+        ) : (
+          warn && (
+            <p className="text-sm text-warn">
+              This set isn&apos;t solid yet. You can still start. A miss or a timeout counts as a review, so those cards can come back sooner.
+            </p>
+          )
+        )}
+        <Button onClick={start} disabled={!startedItems.length}>
+          Start
+        </Button>
+      </Panel>
 
-      <Section title="Unlock progress" right="graduated · recall">
+      <Section title="How solid" right="both ways · chance">
         <ul className="flex flex-col gap-3">
           {deck.categories.map((c) => {
             const items = deck.items.filter((i) => i.categoryId === c.id);
-            const graduated = items.filter((i) => itemCards(i, cards).every((x) => x && x.fsrs.state === State.Review)).length;
+            const started = items.filter((i) => introduced.has(i.id)).length;
+            const solid = items.filter((i) => isSolid(masteryLevel(i, cards))).length;
             const recall = items.reduce((s, i) => s + itemRecall(i, cards, now), 0) / items.length;
-            const open = unlocked.some((u) => u.id === c.id);
             return (
               <li key={c.id}>
                 <div className="mb-1 flex justify-between gap-2 text-sm">
-                  <span className={`flex items-center gap-1.5 ${open ? 'text-ink' : 'text-muted'}`}>
-                    {open ? <UnlockIcon size={14} /> : <LockIcon size={14} />} {c.name}
-                  </span>
+                  <span className={started ? 'text-ink' : 'text-muted'}>{c.name}</span>
                   <span className="shrink-0 font-mono text-xs text-muted">
-                    {graduated}/{items.length} · {pct(recall)}
+                    {started === 0 ? 'not started' : `${solid}/${items.length} · ${pct(recall)}`}
                   </span>
                 </div>
-                <ProgressBar value={recall} />
+                {started > 0 && <ProgressBar value={recall} />}
               </li>
             );
           })}
@@ -207,6 +224,7 @@ function SpeedRound({ data, run, onDone }: { data: AgencyData; run: Run; onDone:
           forceFormat="choice"
           requeueLearning={false}
           questionTimeMs={profile.perQuestionMs}
+          recordUnlearned={false}
           stopped={stopped}
           onAnswer={(e) => (e.correct ? setScore((s) => s + 1) : setStrikes((s) => s + 1))}
           onFinish={() => onDoneRef.current(scoreRef.current)}

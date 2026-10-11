@@ -4,22 +4,63 @@ A study app for memorizing the BSSA (Buckeye State Sheriffs Association) radio s
 
 It runs entirely in the browser and works offline once installed. All progress is stored only on the device it's used on. Nothing is sent anywhere, and each person who opens the app has their own separate progress.
 
-## How it teaches
+## How the pages split up
 
-- **Retrieval practice.** You answer questions instead of re-reading. Answers are graded automatically, with tolerance for small typos.
-- **Spaced repetition.** Reviews use the FSRS algorithm. If you set an exam date, every review is scheduled to land before it, and the schedule gets stricter in the last two weeks.
-- **Small chunks.** New items come in groups of up to 5, with letter variants (28, 28A, 28B, ...) kept together.
-- **Look-alike training.** Easily confused items (7 / 7A / 11 / 11A, 33 / 35 / 37, 53 / 76, ...) are drilled side by side.
-- **Desirable difficulty.** Multiple choice while an item is new, then typed answers once you know it.
-- **Several ways in.** Memory hooks you write yourself, a picture for every item, read-aloud, a radio ear-training drill with optional static, and a timed speed drill that unlocks once a category is solid.
+- **Learn** is the first meeting only. The app picks the next unread set in a fixed order (letter variants stay together; signals and codes take turns). You see the items, write a memory hook, then get a short quiz both ways. There is no category picker — choosing a small category yourself makes those few feel easy without making them last. Flashcards shuffle through the whole deck. Swipe or the buttons move between cards, and family or look-alike notes sit below those controls. They never touch the schedule. The odd/even rules are tucked at the bottom of Learn.
+- **Review** keeps what you have already started from fading. Short practice presets (a 25-question mix, write the meaning, write the number) show the answer after each question. A custom test can be saved and started again. The **final exam** is separate: every item, typed, and the score only at the end. It is not its own tab. Weak spots are an extra pass on what you miss, and misses from the last exam can be drilled from this page.
+- **Drills** are the practice Review does not already do: letter families, look-alikes, radio ear training, and a timed speed round. Every family and look-alike set is listed; the quiz only asks items already met in Learn. Weak spots and exam misses live on Review. Typing practice is the Review presets and the exam. Speed is always available; if the set is not solid yet, the page warns that a miss or a timeout still counts as a review. Radio ear training can be clear (this phone's voice) or a dispatcher through a handheld speaker. Female or male is a setting. The radio voice downloads once, about 30 MB, and then stays on the phone.
+- **Lookup** is the dictionary. Rows show a colored mastery dot, not a text label. Opening an item shows each direction separately, and related family / look-alike items are links.
 
-## Learn, Review and tests
+Home's two big numbers are today's queue, not a score:
 
-- **Learn** introduces items you haven't seen yet, a few at a time, then quizzes you on just those. You can take the suggested next set, pick a category, or flip through flashcards (which don't affect your schedule).
-- **Review** brings back items you've already learned when the scheduler says you're about to forget them. "Ready now" is what's waiting; "later today" counts items from today's lessons that come back after a short gap, so that number grows as you learn more.
-- **Tests** (from either page) check how much you know. Choose the scope (everything, signals, codes, or chosen categories), the direction (given the number or given the meaning), the question type (multiple choice, typing, matching or audio) and the length. Answers on items you've learned update your schedule. Items you haven't learned yet only count toward the score.
+- **Review, "waiting now"** — questions the scheduler says are due right now. One item is two questions (number→meaning and meaning→number). "Later today" is usually today's new or missed cards coming back after a short gap, not you falling behind.
+- **Learn, "new left of 10"** — how many first-time items remain in today's cap (default 10, changeable in Settings). The next set is just the next unread chunk so you do not have to choose. It is not a special "today-only" lesson.
 
-Pictures and memory hooks can each be turned off (**Settings → Pictures and hooks**, also shown on the Learn and Review pages). Hooks can show after you answer, as a hint you can peek at (which counts as a harder recall), or not at all. Pictures are never shown on "what does this number mean?" questions, since they would give the answer away.
+## How memory and mastery work
+
+Each item is two cards: number→meaning (forward) and meaning→number (reverse). The scheduler is [FSRS](https://github.com/open-spaced-repetition/fsrs4anki/wiki/The-Algorithm) via `ts-fsrs`, the same family of algorithm Anki uses. It tracks how stable a memory is and asks again just before you would likely forget.
+
+### What an answer does
+
+Answers are graded automatically. There are no Again / Hard / Good / Easy buttons.
+
+| What happened | FSRS rating | Typical effect |
+|---|---|---|
+| Wrong | Again | Comes back in minutes |
+| Close (small typo), "I was right", or you peeked at your hook | Hard | Short interval |
+| Correct, at a normal pace | Good | Normal interval |
+| Correct and fast, typed only | Easy | Slightly longer interval |
+
+Multiple choice and matching never earn Easy — recognition is easier than recall, so they should not push a card far out. Time only decides Good vs Easy on a clean typed hit. Near the exam (last 14 days) the target retention rises from 90% to 95%, and no due date is allowed to land after the morning before the exam.
+
+### What updates the schedule
+
+- **Learn, Review, and drills** all write to the same cards. A miss is real evidence.
+- **Practice tests and the final exam** update cards you have already started. Unlearned items are scored only, so a test never silently introduces a card.
+- **Flashcards** never write to the schedule.
+
+Look-alike and family drills only quiz items you have already met in Learn. They will not skip the first meeting for the rest of a set.
+
+### Mastery levels (the colored dots)
+
+An item is only as strong as its weaker direction. That is why Lookup can say **Learning** for the item while one side still says **New**.
+
+| Level | What it means |
+|---|---|
+| New | Not practiced yet (or a card exists but has never been answered) |
+| Learning | Started, but not yet remembered after a gap of days |
+| Familiar | Remembered after a gap. FSRS stability ≥ 5 days, both ways |
+| Strong | Remembered over several weeks. Stability ≥ 21 days, both ways |
+
+"Remembered both ways" (the Home category counts) means Familiar or Strong. One Learn sitting is never enough: the first pass leaves a card around two days of stability, which is still Learning. A successful review after that gap is what makes it Familiar.
+
+The "if you took the test right now" bar is different: it is FSRS's predicted chance of recalling each card at that moment, averaged, with unseen items counting as zero. It is a forecast, not a second grading system.
+
+### Daily new-item cap
+
+Default 10 new items a day (20 questions). That is a cap, not a quota you must hit, and it is why Home shows "9 left of 10". Spreading 121 items over about two weeks beats cramming one category. You can raise or lower it in Settings if the exam is close or if reviews are piling up.
+
+Pictures and memory hooks can each be turned off (**Settings**, also on the Learn and Review pages). Hooks can show after you answer, as a hint you can peek at (which counts as a harder recall), or not at all. Pictures are never shown on "what does this number mean?" questions, since they would give the answer away.
 
 ## Using it on an iPhone
 

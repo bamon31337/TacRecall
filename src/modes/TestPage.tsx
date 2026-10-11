@@ -7,17 +7,20 @@ import {
   buildTestQueue,
   decodeSpec,
   describeScope,
+  describeTest,
   encodeSpec,
+  inferScope,
   itemsInScope,
+  sanitizeSpec,
+  type ScopePreset,
   type TestDirection,
   type TestSpec,
   type TestType,
 } from '../srs/practice';
 import { introducedItemIds } from '../srs/queue';
 import { useAgencyData, type AgencyData } from '../state/hooks';
-import { addTestResult } from '../state/settings';
-import { Button, LinkButton, Loading, PageHeader, Panel, Section, Segmented, Switch } from '../ui/components';
-import { DisplayOptions } from '../ui/ItemExtras';
+import { addTestResult, updateSettings, type SavedTest } from '../state/settings';
+import { Button, inputCls, LinkButton, Loading, PageHeader, Panel, Section, Segmented, Switch } from '../ui/components';
 import { MatchRound } from './MatchRound';
 import { QuizRunner, type SessionSummary } from './QuizRunner';
 import { SessionDone } from './SessionDone';
@@ -46,7 +49,7 @@ const TYPE_HINT: Record<TestType, string> = {
   audio: 'Each question is read aloud and hidden until you answer.',
 };
 
-type ScopePreset = 'all' | 'signal' | 'code' | 'pick';
+const DEFAULT_SPEC: TestSpec = { categoryIds: [], direction: 'mixed', type: 'auto', length: 25, includeUnlearned: true };
 
 export function TestBuilderPage() {
   const data = useAgencyData();
@@ -55,28 +58,21 @@ export function TestBuilderPage() {
     <div className="flex flex-col gap-6">
       <PageHeader title="Custom test" back="/review" />
       <TestBuilder data={data} />
-      <Section title="While testing">
-        <Panel>
-          <DisplayOptions settings={data.settings} />
-        </Panel>
-      </Section>
     </div>
   );
 }
 
 export function TestBuilder({ data }: { data: AgencyData }) {
-  const { deck, agency, cardList } = data;
+  const { deck, agency, cardList, settings } = data;
   const navigate = useNavigate();
   const introduced = introducedItemIds(cardList);
-  const [preset, setPreset] = useState<ScopePreset>('all');
-  const [picked, setPicked] = useState<string[]>([]);
-  const [spec, setSpec] = useState<TestSpec>({
-    categoryIds: [],
-    direction: 'mixed',
-    type: 'auto',
-    length: 25,
-    includeUnlearned: introduced.size === 0,
-  });
+  const restored = sanitizeSpec(deck, settings.lastTestSpec) ?? { ...DEFAULT_SPEC, includeUnlearned: introduced.size === 0 };
+  const restoredScope = inferScope(deck, restored.categoryIds);
+  const [preset, setPreset] = useState<ScopePreset>(restoredScope.preset);
+  const [picked, setPicked] = useState<string[]>(restoredScope.picked);
+  const [spec, setSpec] = useState<TestSpec>(restored);
+  const [name, setName] = useState('');
+  const [savedNote, setSavedNote] = useState<string | null>(null);
 
   const categoryIds =
     preset === 'all' ? [] : preset === 'pick' ? picked : deck.categories.filter((c) => c.kind === preset).map((c) => c.id);
@@ -86,8 +82,64 @@ export function TestBuilder({ data }: { data: AgencyData }) {
   const questions = spec.length ? Math.min(spec.length, available * perItem) : available * perItem;
   const set = (patch: Partial<TestSpec>) => setSpec((s) => ({ ...s, ...patch }));
   const noScope = preset === 'pick' && !picked.length;
+  const saved = settings.savedTests.flatMap((t) => {
+    const spec = sanitizeSpec(deck, t.spec);
+    return spec ? [{ ...t, spec }] : [];
+  });
+
+  const loadSaved = (t: SavedTest) => {
+    const scope = inferScope(deck, t.spec.categoryIds);
+    setPreset(scope.preset);
+    setPicked(scope.picked);
+    setSpec(t.spec);
+    setName(t.name);
+    setSavedNote(null);
+  };
+
+  const saveSetup = () => {
+    const trimmed = name.trim();
+    if (!trimmed || noScope) return;
+    const existing = settings.savedTests.find((t) => t.name.trim().toLowerCase() === trimmed.toLowerCase());
+    const next: SavedTest = { id: existing?.id ?? crypto.randomUUID(), name: trimmed, spec: full };
+    const rest = settings.savedTests.filter((t) => t.id !== next.id);
+    void updateSettings({ savedTests: [next, ...rest].slice(0, 12), lastTestSpec: full });
+    setSavedNote(`Saved “${trimmed}”. It shows up on Review.`);
+  };
+
+  const start = (spec: TestSpec) => {
+    void updateSettings({ lastTestSpec: spec });
+    navigate(`/test?${encodeSpec(spec)}`);
+  };
 
   return (
+    <div className="flex flex-col gap-6">
+      {saved.length > 0 && (
+        <Section title="Saved setups">
+          <ul className="flex flex-col gap-2">
+            {saved.map((t) => (
+              <li key={t.id} className="rounded-md border border-line bg-surface px-4 py-3">
+                <p className="font-semibold text-ink">{t.name}</p>
+                <p className="mt-0.5 text-sm text-muted">{describeTest(deck, agency, t.spec)}</p>
+                <div className="mt-2 flex items-center gap-4 text-sm font-semibold">
+                  <button type="button" className="text-accent" onClick={() => loadSaved(t)}>
+                    Edit
+                  </button>
+                  <button type="button" className="text-ink" onClick={() => start(t.spec)}>
+                    Start
+                  </button>
+                  <button
+                    type="button"
+                    className="ml-auto text-muted"
+                    onClick={() => void updateSettings({ savedTests: settings.savedTests.filter((s) => s.id !== t.id) })}
+                  >
+                    Remove
+                  </button>
+                </div>
+              </li>
+            ))}
+          </ul>
+        </Section>
+      )}
     <Panel className="flex flex-col gap-5">
       <Field label="What to cover">
         <Segmented
@@ -168,10 +220,27 @@ export function TestBuilder({ data }: { data: AgencyData }) {
         onChange={(includeUnlearned) => set({ includeUnlearned })}
       />
 
-      <Button disabled={!questions || noScope} onClick={() => navigate(`/test?${encodeSpec(full)}`)}>
-        {questions ? `Start, ${questions} question${questions === 1 ? '' : 's'}` : noScope ? 'Pick at least one category' : 'Nothing learned here yet'}
-      </Button>
+      <Field label="Save this setup" hint="Optional. A saved setup shows on Review so you can start it in one tap.">
+        <input
+          value={name}
+          onChange={(e) => setName(e.target.value)}
+          placeholder="Weeknight codes"
+          maxLength={40}
+          className={inputCls}
+        />
+      </Field>
+      {savedNote && <p className="text-sm text-muted">{savedNote}</p>}
+
+      <div className="grid grid-cols-2 gap-2">
+        <Button variant="secondary" disabled={!name.trim() || noScope} onClick={saveSetup}>
+          Save
+        </Button>
+        <Button disabled={!questions || noScope} onClick={() => start(full)}>
+          {questions ? `Start, ${questions}` : noScope ? 'Pick a category' : 'Nothing to test'}
+        </Button>
+      </div>
     </Panel>
+    </div>
   );
 }
 
@@ -285,7 +354,7 @@ function TestRun({ data, spec, onAgain }: { data: AgencyData; spec: TestSpec; on
           initialQueue={queue}
           mode="test"
           forceFormat={spec.type === 'choice' || spec.type === 'audio' ? 'choice' : spec.type === 'typed' ? 'typed' : undefined}
-          audio={spec.type === 'audio' ? { staticLevel: 'off', rate: 1 } : undefined}
+          audio={spec.type === 'audio' ? { channel: 'clear', rate: 1 } : undefined}
           requeueLearning={false}
           recordUnlearned={false}
           onFinish={finish}

@@ -24,8 +24,48 @@
   -webkit-tap-highlight-color: transparent;
 }
 
+/* Explicit light wins over the system dark preference. */
+:root[data-theme='light'] {
+  --paper: #f2eee4;
+  --surface: #fbf9f4;
+  --sunken: #e7e2d5;
+  --ink: #1b1d1f;
+  --muted: #5a5d60;
+  --faint: #8b8d8f;
+  --line: #d3cdbd;
+  --accent: #d9480f;
+  --accent-soft: #fbe3d6;
+  --on-accent: #ffffff;
+  --good: #2b6e45;
+  --good-soft: #dcebdc;
+  --warn: #a86a00;
+  --bad: #b3261e;
+  --bad-soft: #f6dcd8;
+  color-scheme: light;
+}
+
+:root[data-theme='dark'] {
+  --paper: #131415;
+  --surface: #1b1c1e;
+  --sunken: #242628;
+  --ink: #ebe7de;
+  --muted: #a5a39e;
+  --faint: #6f6e6b;
+  --line: #313336;
+  --accent: #ff7a33;
+  --accent-soft: #3a2216;
+  --on-accent: #160b05;
+  --good: #6fbf8b;
+  --good-soft: #1b2e22;
+  --warn: #e0a640;
+  --bad: #f08176;
+  --bad-soft: #351b19;
+  color-scheme: dark;
+}
+
+/* System (no theme, or data-theme="system") follows the phone. */
 @media (prefers-color-scheme: dark) {
-  :root {
+  :root:not([data-theme='light']) {
     --paper: #131415;
     --surface: #1b1c1e;
     --sunken: #242628;

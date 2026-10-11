@@ -1,11 +1,12 @@
 import { useEffect, useRef, useState, type ReactNode } from 'react';
 import { AGENCIES, getAgency, getDeck } from '../agencies/registry';
-import { speak, speechSupported } from '../audio/speech';
+import { unlockAudio } from '../audio/radio';
+import { speak, speakRadio, speechSupported, unlockSpeech } from '../audio/speech';
 import { deleteAllData, exportData, importData, parseBackup, saveBackupFile } from '../state/backup';
 import { useSettings } from '../state/hooks';
-import { updateSettings, type AnswerPreference } from '../state/settings';
+import { updateSettings, type AnswerPreference, type Speaker, type ThemePreference } from '../state/settings';
 import { isIos, isStandalone, isStoragePersisted, requestPersistentStorage } from '../state/storage';
-import { Button, inputCls, Loading, PageHeader, Panel, Section, Switch } from '../ui/components';
+import { Button, inputCls, Loading, PageHeader, Panel, Section, Segmented, Switch } from '../ui/components';
 import { DisplayOptions } from '../ui/ItemExtras';
 
 function Field({ label, hint, children }: { label: string; hint?: string; children: ReactNode }) {
@@ -29,6 +30,7 @@ export function SettingsPage() {
   const [persisted, setPersisted] = useState<boolean | null>(null);
   const [message, setMessage] = useState<string | null>(null);
   const [imageMessage, setImageMessage] = useState<string | null>(null);
+  const [radioNote, setRadioNote] = useState<string | null>(null);
   const [confirmDelete, setConfirmDelete] = useState(false);
   const fileRef = useRef<HTMLInputElement>(null);
 
@@ -56,6 +58,25 @@ export function SettingsPage() {
   return (
     <div className="flex flex-col gap-6">
       <PageHeader title="Settings" back="/" />
+
+      <Section title="Appearance">
+        <Panel>
+          <span className="mb-1.5 block text-[15px] text-ink">Theme</span>
+          <Segmented<ThemePreference>
+            value={settings.theme}
+            onChange={(theme) => {
+              document.documentElement.dataset.theme = theme;
+              void updateSettings({ theme });
+            }}
+            options={[
+              { value: 'light', label: 'Light' },
+              { value: 'dark', label: 'Dark' },
+              { value: 'system', label: 'System' },
+            ]}
+          />
+          <p className="mt-2 text-xs text-muted">System follows the Light or Dark setting on this phone.</p>
+        </Panel>
+      </Section>
 
       <Section title="Study plan">
         <Panel className="flex flex-col gap-4">
@@ -87,7 +108,10 @@ export function SettingsPage() {
             </div>
           </Field>
 
-          <Field label="New items per day" hint="Each item is practiced both ways: number to meaning, and meaning to number.">
+          <Field
+            label="New items per day"
+            hint="The cap Home shows as “new left of …”. Each item is practiced both ways. Spreading them out beats cramming one category."
+          >
             <select className={inputCls} value={settings.newItemsPerDay} onChange={(e) => void updateSettings({ newItemsPerDay: Number(e.target.value) })}>
               {[...new Set([5, 8, 10, 15, 20, 25, 30, 40, settings.newItemsPerDay])]
                 .sort((a, b) => a - b)
@@ -144,18 +168,54 @@ export function SettingsPage() {
               checked={settings.speakPrompts}
               onChange={(v) => void updateSettings({ speakPrompts: v })}
             />
+            <div>
+              <span className="mb-1 block text-[15px] text-ink">Speaker</span>
+              <Segmented
+                value={settings.speaker}
+                onChange={(v: Speaker) => void updateSettings({ speaker: v })}
+                options={[
+                  { value: 'female', label: 'Female' },
+                  { value: 'male', label: 'Male' },
+                ]}
+              />
+              <span className="mt-1 block text-xs text-muted">
+                Clear speech uses this phone&apos;s voice. Radio uses a dispatcher voice of the same gender, through a handheld speaker. It downloads once (about 30 MB) and then stays on this phone.
+              </span>
+            </div>
             <Field label="Voice speed">
-              <div className="flex gap-2">
-                <select className={inputCls} value={settings.speechRate} onChange={(e) => void updateSettings({ speechRate: Number(e.target.value) })}>
-                  <option value={0.8}>Slow</option>
-                  <option value={1}>Normal</option>
-                  <option value={1.2}>Fast</option>
-                </select>
-                <Button variant="secondary" onClick={() => void speak('Signal 33. In service.', settings.speechRate)}>
-                  Test
-                </Button>
-              </div>
+              <select className={inputCls} value={settings.speechRate} onChange={(e) => void updateSettings({ speechRate: Number(e.target.value) })}>
+                <option value={0.8}>Slow</option>
+                <option value={1}>Normal</option>
+                <option value={1.2}>Fast</option>
+              </select>
             </Field>
+            <div className="flex gap-2">
+              <Button
+                variant="secondary"
+                className="flex-1"
+                onClick={() => {
+                  unlockSpeech();
+                  void speak('Signal 33. In service.', settings.speechRate, settings.speaker);
+                }}
+              >
+                Test clear
+              </Button>
+              <Button
+                variant="secondary"
+                className="flex-1"
+                onClick={() => {
+                  unlockSpeech();
+                  unlockAudio();
+                  setRadioNote('Getting the radio voice ready…');
+                  void speakRadio('Signal 33. In service.', settings.speechRate, settings.speaker).then((heard) =>
+                    setRadioNote(heard === 'radio' ? null : 'The radio voice did not load, so that was the clear voice.'),
+                  );
+                }}
+              >
+                Test radio
+              </Button>
+            </div>
+            {radioNote && <p className="text-sm text-muted">{radioNote}</p>}
           </Panel>
         </Section>
       )}

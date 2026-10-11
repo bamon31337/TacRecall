@@ -2,11 +2,23 @@ import type { ReactNode } from 'react';
 import { Link } from 'react-router-dom';
 import { introducedItemIds, itemsIntroducedToday, nextChunk } from '../srs/queue';
 import { daysUntil, parseExamDate } from '../srs/scheduler';
-import { categoryStats, overallRecall, reviewForecast, reviewsToday, studyStreak } from '../srs/stats';
+import { categoryStats, masteryBreakdown, overallRecall, reviewForecast, reviewsToday, solidCount, studyStreak } from '../srs/stats';
 import { useAgencyData } from '../state/hooks';
 import { updateSettings } from '../state/settings';
 import { isIos, isStandalone } from '../state/storage';
-import { formatDate, formatWhen, Loading, Panel, pct, ProgressBar, Section } from '../ui/components';
+import {
+  formatDate,
+  formatWhen,
+  Loading,
+  MasteryLegend,
+  MasteryStrip,
+  masterySummary,
+  Panel,
+  pct,
+  ProgressBar,
+  Section,
+  SOLID_EXPLAINER,
+} from '../ui/components';
 import { BookIcon, ChevronRightIcon, GearIcon, RepeatIcon } from '../ui/icons';
 
 export function Dashboard() {
@@ -18,9 +30,9 @@ export function Dashboard() {
   const exam = parseExamDate(settings.examDate);
   const examDays = exam ? daysUntil(exam, now) : null;
   const forecast = reviewForecast(cardList, now);
-  const introduced = introducedItemIds(cardList).size;
   const total = deck.items.length;
-  const learnedToday = itemsIntroducedToday(cardList, now);
+  const goal = settings.newItemsPerDay;
+  const leftToday = Math.max(0, goal - itemsIntroducedToday(cardList, now));
   const chunk = nextChunk(deck, introducedItemIds(cardList));
   const recallNow = overallRecall(deck, cards, now);
   const recallAtExam = exam && exam > now ? overallRecall(deck, cards, exam) : null;
@@ -28,6 +40,8 @@ export function Dashboard() {
   const today = reviewsToday(reviews, now);
   const todayAccuracy = today.length ? today.filter((r) => r.outcome !== 'wrong').length / today.length : null;
   const cats = categoryStats(deck, cards, now, exam);
+  const mastery = masteryBreakdown(deck.items, cards);
+  const solid = solidCount(mastery);
   const showInstall = isIos() && !isStandalone() && !settings.installHintDismissed;
 
   return (
@@ -72,65 +86,98 @@ export function Dashboard() {
         </Link>
       )}
 
-      <div className="flex flex-col gap-2">
-        <StudyCard
-          to="/review"
-          icon={<RepeatIcon size={22} />}
-          title="Review"
-          what="Bring back what you've learned"
-          primary={forecast.readyNow > 0}
-          stat={cardList.length ? `${forecast.readyNow}` : undefined}
-          statLabel="ready now"
-          detail={
-            !cardList.length
-              ? 'Nothing yet. Items arrive here after you learn them.'
-              : forecast.readyNow
-                ? forecast.laterToday
-                  ? `${forecast.laterToday} more come back later today.`
-                  : undefined
-                : forecast.nextAt
-                  ? `All caught up. Next one ${formatWhen(forecast.nextAt, now)}.`
-                  : 'All caught up.'
-          }
-        />
-        <StudyCard
-          to="/learn"
-          icon={<BookIcon size={22} />}
-          title="Learn"
-          what="Meet new items for the first time"
-          primary={forecast.readyNow === 0 && !!chunk}
-          stat={`${learnedToday}/${settings.newItemsPerDay}`}
-          statLabel="new today"
-          detail={chunk ? `Next: ${deck.categoriesById.get(chunk.categoryId)!.name}, ${chunk.itemIds.length} items.` : "You've met every item."}
-        />
-      </div>
-
-      <Section title="Progress">
-        <div className="grid grid-cols-3 divide-x divide-line rounded-md border border-line bg-surface text-center">
-          <Stat value={`${introduced}/${total}`} label="learned" />
-          <Stat value={`${streak}`} label={`day streak`} />
-          <Stat value={todayAccuracy !== null ? pct(todayAccuracy) : `${today.length}`} label={todayAccuracy !== null ? `right today (${today.length})` : 'answers today'} />
+      <Section title="Today">
+        <p className="mb-2 text-sm text-muted">
+          Do reviews first — those are the ones about to fade. Then meet new items, up to today&apos;s goal of {goal}.
+        </p>
+        <div className="flex flex-col gap-2">
+          <StudyCard
+            to="/review"
+            icon={<RepeatIcon size={22} />}
+            title="Review"
+            what="Bring back what you've already started"
+            primary={forecast.readyNow > 0}
+            stat={cardList.length ? `${forecast.readyNow}` : undefined}
+            statLabel={forecast.readyNow === 1 ? 'waiting now' : 'waiting now'}
+            detail={
+              !cardList.length
+                ? 'Nothing yet. Items arrive here after you learn them.'
+                : forecast.readyNow
+                  ? forecast.laterToday
+                    ? `${forecast.laterToday} more come back later today — that's the schedule, not you falling behind.`
+                    : 'Each number is one direction (number→meaning or meaning→number), so one item is two questions.'
+                  : forecast.nextAt
+                    ? `All caught up. Next one ${formatWhen(forecast.nextAt, now)}.`
+                    : 'All caught up.'
+            }
+          />
+          <StudyCard
+            to="/learn"
+            icon={<BookIcon size={22} />}
+            title="Learn"
+            what="Meet new items for the first time"
+            primary={forecast.readyNow === 0 && !!chunk && leftToday > 0}
+            stat={chunk && leftToday > 0 ? `${leftToday}` : undefined}
+            statLabel={chunk && leftToday > 0 ? `new left of ${goal}` : 'new left today'}
+            detail={
+              !chunk
+                ? `You've met all ${total} items.`
+                : leftToday
+                  ? `Next up is a short set we pick for you: ${deck.categoriesById.get(chunk.categoryId)!.name}, ${chunk.itemIds.length} items.`
+                  : `Today's goal of ${goal} is done. More is optional; extra time is better on Review.`
+            }
+          />
         </div>
+        <p className="mt-2 text-xs text-muted">
+          The big numbers are today&apos;s queue, not a score.
+        </p>
+      </Section>
+
+      <Section title="Mastery">
+        <div className="rounded-md border border-line bg-surface p-4">
+          <div className="flex items-baseline justify-between gap-3">
+            <p
+              className={`font-mono text-2xl font-semibold ${
+                solid === 0 ? 'text-faint' : solid / total >= 0.85 ? 'text-good' : solid / total >= 0.4 ? 'text-warn' : 'text-bad'
+              }`}
+            >
+              {solid}
+              <span className="text-base font-normal text-muted">/{total}</span>
+            </p>
+            <p className="text-right text-sm text-muted">{masterySummary(mastery, total)}</p>
+          </div>
+          <MasteryStrip counts={mastery} total={total} className="mt-3" />
+          <MasteryLegend className="mt-3" />
+          <p className="mt-3 text-xs text-muted">{SOLID_EXPLAINER}</p>
+        </div>
+
+        <div className="mt-3 grid grid-cols-3 divide-x divide-line rounded-md border border-line bg-surface text-center">
+          <Stat value={`${mastery.learning}`} label="still learning" />
+          <Stat value={`${streak}`} label="day streak" />
+          <Stat
+            value={todayAccuracy !== null ? pct(todayAccuracy) : `${today.length}`}
+            label={todayAccuracy !== null ? `right today (${today.length})` : 'answers today'}
+          />
+        </div>
+
         <div className="mt-4 flex flex-col gap-3">
-          <Meter label="Predicted recall if tested now" value={recallNow} />
+          <Meter label="If you took the test right now" value={recallNow} />
           {recallAtExam !== null && <Meter label={`On exam day (${formatDate(exam!)}) with no more study`} value={recallAtExam} />}
-          <p className="text-xs text-muted">
-            Estimated from your answer history. Items you haven't learned count as zero.
-          </p>
+          <p className="text-xs text-muted">Estimated from your answer history. Items you haven&apos;t started count as zero.</p>
         </div>
       </Section>
 
-      <Section title="By category" right="learned · recall">
+      <Section title="By category" right="remembered both ways">
         <ul className="flex flex-col gap-3">
           {cats.map((c) => (
             <li key={c.category.id}>
               <div className="mb-1 flex justify-between gap-2 text-sm">
                 <span className="truncate text-ink">{c.category.name}</span>
                 <span className="shrink-0 font-mono text-xs text-muted">
-                  {c.introduced}/{c.total} · {pct(c.recall)}
+                  {c.solid}/{c.total}
                 </span>
               </div>
-              <ProgressBar value={c.recall} />
+              <MasteryStrip counts={c.mastery} total={c.total} />
             </li>
           ))}
         </ul>
@@ -161,20 +208,23 @@ function StudyCard({
   return (
     <Link
       to={to}
-      className={`flex items-center gap-3 rounded-md border p-4 transition active:translate-y-px ${
-        primary ? 'border-ink bg-ink text-paper' : 'border-line bg-surface text-ink hover:border-muted'
+      className={`relative flex items-center gap-3 rounded-md border bg-surface p-4 text-ink transition active:translate-y-px ${
+        primary ? 'border-accent before:absolute before:inset-y-0 before:left-0 before:w-1 before:rounded-l-md before:bg-accent' : 'border-line hover:border-muted'
       }`}
     >
-      <span className={primary ? 'text-paper' : 'text-muted'}>{icon}</span>
+      <span className={primary ? 'text-accent' : 'text-muted'}>{icon}</span>
       <span className="min-w-0 flex-1">
-        <span className="block text-lg leading-tight font-bold">{title}</span>
-        <span className={`block text-sm ${primary ? 'opacity-80' : 'text-muted'}`}>{what}</span>
-        {detail && <span className={`mt-1 block text-xs ${primary ? 'opacity-70' : 'text-muted'}`}>{detail}</span>}
+        <span className="flex items-baseline gap-2">
+          <span className="text-lg leading-tight font-bold">{title}</span>
+          {primary && <span className="text-[10px] font-semibold tracking-[0.12em] text-accent uppercase">Up next</span>}
+        </span>
+        <span className="block text-sm text-muted">{what}</span>
+        {detail && <span className="mt-1 block text-xs text-muted">{detail}</span>}
       </span>
       {stat !== undefined && (
-        <span className="shrink-0 text-right">
+        <span className="w-20 shrink-0 text-right">
           <span className="block font-mono text-2xl leading-none font-semibold">{stat}</span>
-          <span className={`text-[11px] ${primary ? 'opacity-70' : 'text-muted'}`}>{statLabel}</span>
+          <span className="mt-1 block text-[11px] leading-tight text-muted">{statLabel}</span>
         </span>
       )}
     </Link>
