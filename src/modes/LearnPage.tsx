@@ -1,7 +1,8 @@
-import { useState } from 'react';
+import { useState, type ReactNode } from 'react';
 import { Link } from 'react-router-dom';
 import { speak, speakableMeaning, speakableNumber, speechSupported } from '../audio/speech';
-import type { Chunk, Item, Lesson } from '../data/types';
+import { lookalikeGroups } from '../data/groups';
+import type { AgencyConfig, Chunk, Item, Lesson } from '../data/types';
 import { cardId, DIRECTIONS } from '../data/types';
 import { interleave, introducedItemIds, itemsIntroducedToday, nextChunk } from '../srs/queue';
 import { reviewForecast } from '../srs/stats';
@@ -21,7 +22,7 @@ import {
   Section,
 } from '../ui/components';
 import { ChevronRightIcon, SpeakerIcon } from '../ui/icons';
-import { ConfusableHints, FamilyList, MnemonicEditor, RulesList } from '../ui/ItemExtras';
+import { ConfusableHints, FamilyList, lookupPath, MnemonicEditor, RulesList } from '../ui/ItemExtras';
 import { QuizRunner, type SessionSummary } from './QuizRunner';
 import { SessionDone } from './SessionDone';
 
@@ -47,12 +48,15 @@ function LearnHub({ data }: { data: AgencyData }) {
       <div>
         <PageHeader title="Learn" />
         <p className="text-[15px] text-muted">
-          First meeting only. Each set shows a few new items, lets you write a memory hook, then checks you both ways. After that they live
-          on{' '}
+          First meeting only. Each set shows a few new items, lets you write a memory hook, then checks you both ways. After that,{' '}
           <Link to="/review" className="font-semibold text-ink underline decoration-line underline-offset-2">
             Review
+          </Link>{' '}
+          brings them back on a schedule. A score lives on{' '}
+          <Link to="/test" className="font-semibold text-ink underline decoration-line underline-offset-2">
+            Test
           </Link>
-          , which brings them back on a schedule. Tests and the final exam are there too — not here.
+          .
         </p>
       </div>
 
@@ -74,7 +78,7 @@ function LearnHub({ data }: { data: AgencyData }) {
         ) : (
           <Panel>
             <p className="font-semibold text-ink">You've met all {deck.items.length} items.</p>
-            <p className="mt-1 text-sm text-muted">Review keeps them fresh. Try the final exam to see where you stand.</p>
+            <p className="mt-1 text-sm text-muted">Review keeps them fresh. Test is where you get a score.</p>
           </Panel>
         )}
       </Section>
@@ -100,26 +104,102 @@ function LearnHub({ data }: { data: AgencyData }) {
         </Section>
       )}
 
-      <Section title="Flashcards">
-        <Panel className="flex flex-col gap-3">
-          <p className="text-sm text-muted">
-            A shuffle of all {deck.items.length} signals and codes. Flip to check yourself, then swipe or tap to the next one. Nothing here changes your schedule, and you can
-            reshuffle whenever you want. Pictures and memory hooks follow{' '}
-            <Link to="/settings" className="font-semibold text-ink underline decoration-line underline-offset-2">
-              Settings
-            </Link>
-            .
-          </p>
-          <LinkButton to="/learn/cards" variant="secondary">
-            Open flashcards
-          </LinkButton>
-        </Panel>
-      </Section>
+      <SideBySide deck={deck} agency={data.agency} />
 
       <Section title="Rules to remember">
         <RulesList lessons={deck.lessons} />
       </Section>
     </div>
+  );
+}
+
+function SideBySide({ deck, agency }: { deck: AgencyData['deck']; agency: AgencyConfig }) {
+  const families = [...deck.families.values()]
+    .filter((f) => f.itemIds.length >= 2)
+    .sort((a, b) => a.base - b.base || a.kind.localeCompare(b.kind));
+  const lookalikes = lookalikeGroups(deck)
+    .map((ids) => ids.map((id) => deck.itemsById.get(id)!))
+    .sort((a, b) => a[0].base - b[0].base || a[0].kind.localeCompare(b[0].kind));
+  if (!families.length && !lookalikes.length) return null;
+
+  return (
+    <Section title="Side by side">
+      <p className="mb-3 text-sm text-muted">
+        Letter variants, and the other numbers that get mixed up. Read the differences. Two choices would be too easy, and the exam asks you to write the answer.
+      </p>
+      <ul className="divide-y divide-line rounded-md border border-line bg-surface">
+        {families.length > 0 && (
+          <Fold title="Letter families" hint={`${families.length} groups of the same number`}>
+            {families.map((f) => {
+              const items = f.itemIds.map((id) => deck.itemsById.get(id)!);
+              return (
+                <Group key={f.id} label={`${agency.kindLabels[f.kind].singular} ${items.map((i) => i.number).join(' · ')}`}>
+                  {items.map((item) => (
+                    <MemberRow key={item.id} item={item} />
+                  ))}
+                </Group>
+              );
+            })}
+          </Fold>
+        )}
+        {lookalikes.length > 0 && (
+          <Fold title="Look-alikes" hint={`${lookalikes.length} sets that are easy to mix up`}>
+            {lookalikes.map((items) => {
+              const mixed = new Set(items.map((i) => i.kind)).size > 1;
+              const label = items.map((i) => (mixed ? `${agency.kindLabels[i.kind].singular} ${i.number}` : i.number)).join(' · ');
+              return (
+                <Group key={items.map((i) => i.id).join()} label={label}>
+                  {items.map((item) => (
+                    <MemberRow key={item.id} item={item} kind={mixed ? agency.kindLabels[item.kind].singular : undefined} />
+                  ))}
+                </Group>
+              );
+            })}
+          </Fold>
+        )}
+      </ul>
+    </Section>
+  );
+}
+
+function Fold({ title, hint, children }: { title: string; hint: string; children: ReactNode }) {
+  return (
+    <li>
+      <details className="group px-4 py-3">
+        <summary className="flex cursor-pointer list-none items-center justify-between gap-3">
+          <span className="min-w-0">
+            <span className="block text-[15px] font-semibold text-ink">{title}</span>
+            <span className="mt-0.5 block text-xs text-muted">{hint}</span>
+          </span>
+          <ChevronRightIcon size={16} className="shrink-0 text-faint transition group-open:rotate-90" />
+        </summary>
+        <div className="mt-3 flex flex-col gap-4 border-t border-line pt-3">{children}</div>
+      </details>
+    </li>
+  );
+}
+
+function Group({ label, children }: { label: string; children: ReactNode }) {
+  return (
+    <div>
+      <p className="font-mono text-xs font-semibold text-muted">{label}</p>
+      <ul className="mt-1">{children}</ul>
+    </div>
+  );
+}
+
+function MemberRow({ item, kind }: { item: Item; kind?: string }) {
+  return (
+    <li>
+      <Link to={lookupPath(item)} className="flex items-baseline gap-3 py-2 text-sm">
+        <span className="shrink-0 font-mono font-semibold text-ink">
+          {kind ? `${kind} ` : ''}
+          {item.number}
+        </span>
+        <span className="min-w-0 flex-1 text-muted">{item.meaning}</span>
+        <ChevronRightIcon size={14} className="shrink-0 self-center text-faint" />
+      </Link>
+    </li>
   );
 }
 
@@ -156,7 +236,7 @@ function LearnSession({ data, onNext }: { data: AgencyData; onNext: () => void }
         <PageHeader title="Learn" back="/learn" />
         <Panel>
           <p className="font-semibold text-ink">You've met every item.</p>
-          <p className="mt-1 text-muted">Keep up with reviews and tests to lock them in.</p>
+          <p className="mt-1 text-muted">Review keeps them fresh. Test is where you get a score.</p>
         </Panel>
         <LinkButton to="/review">Go to Review</LinkButton>
         <LinkButton to="/learn" variant="secondary">

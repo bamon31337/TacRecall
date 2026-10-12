@@ -97,7 +97,7 @@ function Deck({ data, items: initial }: { data: AgencyData; items: Item[] }) {
     <div ref={pageRef} className="flex touch-pan-y flex-col gap-4" onPointerDown={onPointerDown} onPointerMove={onPointerMove} onPointerUp={endGesture} onPointerCancel={endGesture}>
       <PageHeader
         title="Flashcards"
-        back="/learn"
+        back="/review"
         right={
           <span className="font-mono text-sm text-muted">
             {idx + 1}/{items.length}

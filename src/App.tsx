@@ -2,18 +2,15 @@ import { useEffect, useRef, type ComponentType } from 'react';
 import { NavLink, Navigate, Route, Routes, useLocation } from 'react-router-dom';
 import { useSettings } from './state/hooks';
 import { AudioDrill } from './modes/AudioDrill';
-import { ConfusablesDrill } from './modes/ConfusablesDrill';
 import { Dashboard } from './modes/Dashboard';
 import { Dictionary, DictionaryItem } from './modes/Dictionary';
-import { DrillsPage } from './modes/DrillsPage';
 import { ExamPage } from './modes/ExamPage';
-import { FamiliesDrill } from './modes/FamiliesDrill';
 import { FlashcardsPage } from './modes/Flashcards';
 import { LearnNewPage, LearnPage } from './modes/LearnPage';
 import { ReviewPage, ReviewSessionPage } from './modes/ReviewPage';
 import { SettingsPage } from './modes/SettingsPage';
 import { SpeedDrill } from './modes/SpeedDrill';
-import { TestBuilderPage, TestRunPage } from './modes/TestPage';
+import { TestBuilderPage, TestHubPage, TestRunPage } from './modes/TestPage';
 import { requestPersistentStorage } from './state/storage';
 import { BookIcon, HomeIcon, RepeatIcon, SearchIcon, TargetIcon } from './ui/icons';
 
@@ -21,7 +18,7 @@ const TABS: { to: string; label: string; Icon: ComponentType<{ size?: number; cl
   { to: '/', label: 'Home', Icon: HomeIcon },
   { to: '/learn', label: 'Learn', Icon: BookIcon },
   { to: '/review', label: 'Review', Icon: RepeatIcon },
-  { to: '/drills', label: 'Drills', Icon: TargetIcon },
+  { to: '/test', label: 'Test', Icon: TargetIcon },
   { to: '/lookup', label: 'Lookup', Icon: SearchIcon },
 ];
 
@@ -54,22 +51,27 @@ export default function App() {
               <Route path="/" element={<Dashboard />} />
               <Route path="/learn" element={<LearnPage />} />
               <Route path="/learn/new" element={<LearnNewPage />} />
-              <Route path="/learn/cards" element={<FlashcardsPage />} />
+              <Route path="/learn/cards" element={<Navigate to="/review/cards" replace />} />
               <Route path="/review" element={<ReviewPage />} />
               <Route path="/review/session" element={<ReviewSessionPage />} />
               <Route path="/review/weak" element={<ReviewSessionPage kind="weak" />} />
-              <Route path="/review/misses" element={<ReviewSessionPage kind="misses" />} />
-              <Route path="/test" element={<TestRunPage />} />
+              <Route path="/review/cards" element={<FlashcardsPage />} />
+              <Route path="/review/misses" element={<Navigate to="/test/misses" replace />} />
+              <Route path="/test" element={<TestHubPage />} />
+              <Route path="/test/run" element={<TestRunPage />} />
               <Route path="/test/new" element={<TestBuilderPage />} />
+              <Route path="/test/misses" element={<ReviewSessionPage kind="misses" />} />
+              <Route path="/test/speed" element={<SpeedDrill />} />
+              <Route path="/test/audio" element={<AudioDrill />} />
               <Route path="/exam" element={<ExamPage />} />
-              <Route path="/drills" element={<DrillsPage />} />
+              <Route path="/drills" element={<Navigate to="/test" replace />} />
               <Route path="/drills/weak" element={<Navigate to="/review/weak" replace />} />
-              <Route path="/drills/misses" element={<Navigate to="/review/misses" replace />} />
-              <Route path="/drills/typed" element={<Navigate to="/review" replace />} />
-              <Route path="/drills/families" element={<FamiliesDrill />} />
-              <Route path="/drills/confusables" element={<ConfusablesDrill />} />
-              <Route path="/drills/speed" element={<SpeedDrill />} />
-              <Route path="/drills/audio" element={<AudioDrill />} />
+              <Route path="/drills/misses" element={<Navigate to="/test/misses" replace />} />
+              <Route path="/drills/typed" element={<Navigate to="/test" replace />} />
+              <Route path="/drills/families" element={<Navigate to="/learn" replace />} />
+              <Route path="/drills/confusables" element={<Navigate to="/learn" replace />} />
+              <Route path="/drills/speed" element={<Navigate to="/test/speed" replace />} />
+              <Route path="/drills/audio" element={<Navigate to="/test/audio" replace />} />
               <Route path="/lookup" element={<Dictionary />} />
               <Route path="/lookup/:itemId" element={<DictionaryItem />} />
               <Route path="/settings" element={<SettingsPage />} />

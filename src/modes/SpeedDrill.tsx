@@ -80,7 +80,7 @@ function SpeedInner({ data }: { data: AgencyData }) {
 
   return (
     <div className="flex flex-col gap-4">
-      <PageHeader title="Speed drill" back="/drills" />
+      <PageHeader title="Speed drill" back="/test" />
       {result && (
         <Panel>
           <p className="label">{result.isBest ? 'New personal best' : 'Round over'}</p>
@@ -154,8 +154,8 @@ function SpeedInner({ data }: { data: AgencyData }) {
           })}
         </ul>
       </Section>
-      <LinkButton to="/drills" variant="ghost">
-        Back to drills
+      <LinkButton to="/test" variant="ghost">
+        Back to Test
       </LinkButton>
     </div>
   );

@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { AGENCIES, getDeck } from '../agencies/registry';
-import { lookalikeGroups } from '../modes/ConfusablesDrill';
+import { lookalikeGroups } from './groups';
 import { parseNumber } from './buildDeck';
 import { cardId, parseCardId } from './types';
 

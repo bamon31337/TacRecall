@@ -6,9 +6,9 @@ It runs entirely in the browser and works offline once installed. All progress i
 
 ## How the pages split up
 
-- **Learn** is the first meeting only. The app picks the next unread set in a fixed order (letter variants stay together; signals and codes take turns). You see the items, write a memory hook, then get a short quiz both ways. There is no category picker — choosing a small category yourself makes those few feel easy without making them last. Flashcards shuffle through the whole deck. Swipe or the buttons move between cards, and family or look-alike notes sit below those controls. They never touch the schedule. The odd/even rules are tucked at the bottom of Learn.
-- **Review** keeps what you have already started from fading. Short practice presets (a 25-question mix, write the meaning, write the number) show the answer after each question. A custom test can be saved and started again. The **final exam** is separate: every item, typed, and the score only at the end. It is not its own tab. Weak spots are an extra pass on what you miss, and misses from the last exam can be drilled from this page.
-- **Drills** are the practice Review does not already do: letter families, look-alikes, radio ear training, and a timed speed round. Every family and look-alike set is listed; the quiz only asks items already met in Learn. Weak spots and exam misses live on Review. Typing practice is the Review presets and the exam. Speed is always available; if the set is not solid yet, the page warns that a miss or a timeout still counts as a review. Radio ear training can be clear (this phone's voice) or a dispatcher through a handheld speaker. Female or male is a setting. The radio voice downloads once, about 30 MB, and then stays on the phone.
+- **Learn** is the first meeting only. The app picks the next unread set in a fixed order (letter variants stay together; signals and codes take turns). You see the items, write a memory hook, then get a short quiz both ways. There is no category picker — choosing a small category yourself makes those few feel easy without making them last. Letter families and look-alikes are lists to read, not quizzes. The odd/even rules are tucked at the bottom.
+- **Review** is the schedule. It brings back what you have already started, shows the answer right away, and sets the next time. Weak spots are an extra pass on what you miss. Flashcards shuffle the whole deck, including items you have not learned yet, and never touch the schedule. Swipe or the buttons move between cards.
+- **Test** is a score you choose: a 25-question mix, write the meaning, write the number, a saved custom setup, and the final exam. The short tests show the answer after each question. The exam is every item, typed, and the score only at the end. Misses from the last exam can be practiced from this page. Radio ear training and the speed drill live here too. Speed is always available; if the set is not solid yet, the page warns that a miss or a timeout still counts as a review. Radio can be clear (this phone's voice) or a dispatcher through a handheld speaker. Female or male is a setting. The radio voice downloads once, about 30 MB, and then stays on the phone.
 - **Lookup** is the dictionary. Rows show a colored mastery dot, not a text label. Opening an item shows each direction separately, and related family / look-alike items are links.
 
 Home's two big numbers are today's queue, not a score:
@@ -35,11 +35,9 @@ Multiple choice and matching never earn Easy — recognition is easier than reca
 
 ### What updates the schedule
 
-- **Learn, Review, and drills** all write to the same cards. A miss is real evidence.
+- **Learn, Review, speed, and radio** all write to the same cards. A miss is real evidence.
 - **Practice tests and the final exam** update cards you have already started. Unlearned items are scored only, so a test never silently introduces a card.
-- **Flashcards** never write to the schedule.
-
-Look-alike and family drills only quiz items you have already met in Learn. They will not skip the first meeting for the rest of a set.
+- **Flashcards** never write to the schedule. Letter families and look-alikes are reference lists on Learn, so they do not write either.
 
 ### Mastery levels (the colored dots)
 

@@ -1,5 +1,5 @@
 import { useState, type ReactNode } from 'react';
-import { useNavigate, useSearchParams } from 'react-router-dom';
+import { Link, Navigate, useNavigate, useSearchParams } from 'react-router-dom';
 import { unlockAudio } from '../audio/radio';
 import { speechSupported, unlockSpeech } from '../audio/speech';
 import { parseCardId } from '../data/types';
@@ -10,6 +10,7 @@ import {
   describeTest,
   encodeSpec,
   inferScope,
+  TEST_PRESETS,
   itemsInScope,
   sanitizeSpec,
   type ScopePreset,
@@ -19,8 +20,9 @@ import {
 } from '../srs/practice';
 import { introducedItemIds } from '../srs/queue';
 import { useAgencyData, type AgencyData } from '../state/hooks';
-import { addTestResult, updateSettings, type SavedTest } from '../state/settings';
-import { Button, inputCls, LinkButton, Loading, PageHeader, Panel, Section, Segmented, Switch } from '../ui/components';
+import { addTestResult, lastExam, updateSettings, type SavedTest } from '../state/settings';
+import { Button, formatWhen, inputCls, LinkButton, Loading, PageHeader, Panel, pct, Section, Segmented, Switch } from '../ui/components';
+import { ChevronRightIcon } from '../ui/icons';
 import { MatchRound } from './MatchRound';
 import { QuizRunner, type SessionSummary } from './QuizRunner';
 import { SessionDone } from './SessionDone';
@@ -51,12 +53,145 @@ const TYPE_HINT: Record<TestType, string> = {
 
 const DEFAULT_SPEC: TestSpec = { categoryIds: [], direction: 'mixed', type: 'auto', length: 25, includeUnlearned: true };
 
+export function TestHubPage() {
+  const [params] = useSearchParams();
+  const data = useAgencyData();
+  if (params.has('dir')) return <Navigate to={{ pathname: '/test/run', search: params.toString() }} replace />;
+  if (!data) return <Loading />;
+  return <TestHub data={data} />;
+}
+
+function TestHub({ data }: { data: AgencyData }) {
+  const { deck, settings } = data;
+  const now = new Date();
+  const history = settings.testHistory.filter((t) => t.agencyId === deck.agencyId).slice(0, 5);
+  const exam = lastExam(settings, deck.agencyId);
+  const examMisses = exam?.missedItemIds?.length ?? 0;
+
+  return (
+    <div className="flex flex-col gap-6">
+      <div>
+        <PageHeader title="Test" />
+        <p className="text-[15px] text-muted">
+          You pick the set and get a score.{' '}
+          <Link to="/review" className="font-semibold text-ink underline decoration-line underline-offset-2">
+            Review
+          </Link>{' '}
+          decides what is due; this page does not. The short tests show the answer after each question. The final exam waits until the end.
+        </p>
+      </div>
+
+      <Section title="Sit a test">
+        <div className="flex flex-col gap-2">
+          {TEST_PRESETS.map((p) => (
+            <TestCard key={p.id} to={`/test/run?${encodeSpec(p.spec)}`} title={p.title} body={p.body} />
+          ))}
+          {settings.savedTests.map((t) => {
+            const spec = sanitizeSpec(deck, t.spec);
+            if (!spec) return null;
+            return <TestCard key={t.id} to={`/test/run?${encodeSpec(spec)}`} title={t.name} body={describeTest(deck, data.agency, spec)} />;
+          })}
+          <TestCard to="/test/new" title="Custom test" body="Choose the scope, direction, question type, and length. Save a setup to start it again from here." />
+          <TestCard
+            to="/exam"
+            title="Final exam"
+            body={`All ${deck.items.length}, typed, in random order. You don't see any answers until the score at the end.`}
+            stat={exam && exam.total ? pct(exam.correct / exam.total) : undefined}
+            statLabel="last score"
+          />
+          {examMisses > 0 && exam && (
+            <TestCard
+              to="/test/misses"
+              title="Exam misses"
+              body={`The ${examMisses} you got wrong on your last final exam (${formatWhen(new Date(exam.at), now)}), asked both ways.`}
+            />
+          )}
+          <p className="mt-1 text-xs text-muted">
+            Answers on items you&apos;ve learned also count as reviews. Items you haven&apos;t learned yet are scored but not added to your
+            schedule. Pictures and memory hooks follow{' '}
+            <Link to="/settings" className="font-semibold text-ink underline decoration-line underline-offset-2">
+              Settings
+            </Link>
+            .
+          </p>
+        </div>
+      </Section>
+
+      {history.length > 0 && (
+        <Section title="Recent scores">
+          <ul className="divide-y divide-line text-sm">
+            {history.map((t) => (
+              <li key={t.at} className="flex items-baseline gap-3 py-2">
+                <span className="w-20 shrink-0 text-muted">{formatWhen(new Date(t.at), now)}</span>
+                <span className={`min-w-0 flex-1 truncate ${t.kind === 'exam' ? 'font-semibold text-ink' : 'text-ink'}`}>{t.label}</span>
+                <span className="font-mono text-ink">{t.total ? pct(t.correct / t.total) : '–'}</span>
+                <span className="w-14 text-right font-mono text-xs text-muted">
+                  {t.correct}/{t.total}
+                </span>
+              </li>
+            ))}
+          </ul>
+        </Section>
+      )}
+
+      <Section title="On a clock, or over the radio">
+        <p className="mb-2 text-sm text-muted">
+          Same items, worse conditions. A miss still counts as a review. Speed warns you when the set is not solid yet.
+        </p>
+        <div className="flex flex-col gap-2">
+          <TestCard
+            to="/test/audio"
+            title="Radio ear training"
+            body="Hear the call and answer. Clear is this phone's voice. Radio is a dispatcher through a handheld speaker. Female or male is in Settings."
+          />
+          <TestCard
+            to="/test/speed"
+            title="Speed drill"
+            body="60 seconds, three strikes, multiple choice. Always open. If the set isn't solid yet, the page warns you — a miss still counts as a review."
+          />
+        </div>
+      </Section>
+    </div>
+  );
+}
+
+function TestCard({
+  to,
+  title,
+  body,
+  stat,
+  statLabel,
+}: {
+  to: string;
+  title: string;
+  body: string;
+  stat?: string;
+  statLabel?: string;
+}) {
+  return (
+    <Link to={to} className="flex items-center gap-3 rounded-md border border-line bg-surface p-4 transition hover:border-muted active:translate-y-px">
+      <span className="min-w-0 flex-1">
+        <span className="block text-[16px] font-semibold text-ink">{title}</span>
+        <span className="mt-0.5 block text-sm text-muted">{body}</span>
+      </span>
+      {stat ? (
+        <span className="shrink-0 text-right">
+          <span className="block font-mono text-xl leading-none font-semibold text-ink">{stat}</span>
+          <span className="text-[11px] text-muted">{statLabel}</span>
+        </span>
+      ) : (
+        <ChevronRightIcon size={16} className="shrink-0 text-faint" />
+      )}
+    </Link>
+  );
+}
+
 export function TestBuilderPage() {
   const data = useAgencyData();
   if (!data) return <Loading />;
   return (
     <div className="flex flex-col gap-6">
-      <PageHeader title="Custom test" back="/review" />
+      <PageHeader title="Custom test" back="/test" />
       <TestBuilder data={data} />
     </div>
   );
@@ -103,12 +238,12 @@ export function TestBuilder({ data }: { data: AgencyData }) {
     const next: SavedTest = { id: existing?.id ?? crypto.randomUUID(), name: trimmed, spec: full };
     const rest = settings.savedTests.filter((t) => t.id !== next.id);
     void updateSettings({ savedTests: [next, ...rest].slice(0, 12), lastTestSpec: full });
-    setSavedNote(`Saved “${trimmed}”. It shows up on Review.`);
+    setSavedNote(`Saved “${trimmed}”. It shows up on Test.`);
   };
 
   const start = (spec: TestSpec) => {
     void updateSettings({ lastTestSpec: spec });
-    navigate(`/test?${encodeSpec(spec)}`);
+    navigate(`/test/run?${encodeSpec(spec)}`);
   };
 
   return (
@@ -220,7 +355,7 @@ export function TestBuilder({ data }: { data: AgencyData }) {
         onChange={(includeUnlearned) => set({ includeUnlearned })}
       />
 
-      <Field label="Save this setup" hint="Optional. A saved setup shows on Review so you can start it in one tap.">
+      <Field label="Save this setup" hint="Optional. A saved setup shows on Test so you can start it in one tap.">
         <input
           value={name}
           onChange={(e) => setName(e.target.value)}
@@ -296,8 +431,8 @@ function TestRun({ data, spec, onAgain }: { data: AgencyData; spec: TestSpec; on
           <LinkButton to="/test/new" variant="secondary">
             Change the test
           </LinkButton>
-          <LinkButton to="/review" variant="ghost">
-            Back to Review
+          <LinkButton to="/test" variant="ghost">
+            Back to Test
           </LinkButton>
         </SessionDone>
       </div>
@@ -307,7 +442,7 @@ function TestRun({ data, spec, onAgain }: { data: AgencyData; spec: TestSpec; on
   if (!queue.length) {
     return (
       <div className="flex flex-col gap-4">
-        <PageHeader title="Test" back="/review" />
+        <PageHeader title="Test" back="/test" />
         <Panel>
           <p className="text-ink">There's nothing to test with these options. Learn some items first, or include ones you haven't learned.</p>
         </Panel>
@@ -319,7 +454,7 @@ function TestRun({ data, spec, onAgain }: { data: AgencyData; spec: TestSpec; on
   if (!audioReady) {
     return (
       <div className="flex flex-col gap-4">
-        <PageHeader title="Audio test" back="/review" />
+        <PageHeader title="Audio test" back="/test" />
         <Panel>
           <p className="text-ink">Each question is read aloud and hidden until you answer. Turn your volume up.</p>
         </Panel>
@@ -339,7 +474,7 @@ function TestRun({ data, spec, onAgain }: { data: AgencyData; spec: TestSpec; on
 
   return (
     <div className="flex flex-col gap-4">
-      <PageHeader title="Test" back="/review" right={<span className="text-xs text-muted">{label}</span>} />
+      <PageHeader title="Test" back="/test" right={<span className="text-xs text-muted">{label}</span>} />
       {spec.type === 'match' ? (
         <MatchRound
           data={data}

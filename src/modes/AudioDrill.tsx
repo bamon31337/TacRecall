@@ -30,7 +30,7 @@ function AudioInner({ data }: { data: AgencyData }) {
   if (!speechSupported()) {
     return (
       <div className="flex flex-col gap-4">
-        <PageHeader title="Radio ear training" back="/drills" />
+        <PageHeader title="Radio ear training" back="/test" />
         <Panel>This browser doesn't support speech. Try Safari or Chrome.</Panel>
       </div>
     );
@@ -80,7 +80,7 @@ function AudioInner({ data }: { data: AgencyData }) {
   if (queue) {
     return (
       <div className="flex flex-col gap-4">
-        <PageHeader title="Radio ear training" back="/drills" right={<span className="text-sm text-muted">{channel === 'radio' ? 'Radio' : 'Clear'}</span>} />
+        <PageHeader title="Radio ear training" back="/test" right={<span className="text-sm text-muted">{channel === 'radio' ? 'Radio' : 'Clear'}</span>} />
         <QuizRunner
           key={queue.join()}
           data={data}
@@ -95,7 +95,7 @@ function AudioInner({ data }: { data: AgencyData }) {
 
   return (
     <div className="flex flex-col gap-4">
-      <PageHeader title="Radio ear training" back="/drills" />
+      <PageHeader title="Radio ear training" back="/test" />
       <p className="text-[15px] text-muted">
         Hear the call and answer. Clear is this phone&apos;s voice. Radio is a dispatcher through a handheld speaker, with hiss and a squelch
         tail. The speaker (female or male) is in Settings. Only items you&apos;ve already learned are used.
@@ -125,8 +125,8 @@ function AudioInner({ data }: { data: AgencyData }) {
         </Button>
         {!eligible.length && <p className="text-sm text-muted">Learn some items first.</p>}
       </Panel>
-      <LinkButton to="/drills" variant="ghost">
-        Back to drills
+      <LinkButton to="/test" variant="ghost">
+        Back to Test
       </LinkButton>
     </div>
   );

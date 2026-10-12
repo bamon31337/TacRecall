@@ -18,7 +18,7 @@ interface Finished {
 export function ExamPage() {
   const data = useAgencyData();
   const [params] = useSearchParams();
-  const back = params.get('from') === 'home' ? '/' : '/review';
+  const back = params.get('from') === 'home' ? '/' : '/test';
   const [direction, setDirection] = useState<ExamDirection>('forward');
   const [questions, setQuestions] = useState<ExamQuestion[] | null>(null);
   const [finished, setFinished] = useState<Finished | null>(null);
@@ -326,12 +326,12 @@ function ExamResults({
       )}
 
       <div className="flex flex-col gap-2">
-        {stillMissed.length > 0 && <LinkButton to="/review/misses">Drill the {stillMissed.length} you missed</LinkButton>}
+        {stillMissed.length > 0 && <LinkButton to="/test/misses">Practice the {stillMissed.length} you missed</LinkButton>}
         <Button variant={stillMissed.length ? 'secondary' : 'primary'} onClick={onAgain}>
           Take it again
         </Button>
         <LinkButton to={back} variant="ghost">
-          {back === '/' ? 'Back to Home' : 'Back to Review'}
+          {back === '/' ? 'Back to Home' : 'Back to Test'}
         </LinkButton>
       </div>
     </div>
