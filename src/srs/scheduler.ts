@@ -3,7 +3,13 @@ import type { AnswerFormat, Outcome } from './types';
 import type { Direction } from '../data/types';
 
 const DAY = 24 * 60 * 60 * 1000;
-export const LEARN_AHEAD_MS = 20 * 60 * 1000;
+/**
+ * How early a card may be reviewed or pulled back into the current sitting.
+ * A miss is due in about a minute, so it still comes back before you leave.
+ * A correct first answer is due in about 10 minutes, which is past this window,
+ * so it waits for Review later today instead of repeating in the same quiz.
+ */
+export const LEARN_AHEAD_MS = 2 * 60 * 1000;
 export const EXAM_CRUNCH_DAYS = 14;
 
 /** Parses a `YYYY-MM-DD` exam date as local midnight. */

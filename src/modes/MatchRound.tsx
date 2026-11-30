@@ -29,7 +29,7 @@ export function MatchRound({
   recordUnlearned?: boolean;
   onFinish: (s: SessionSummary) => void;
 }) {
-  const groups = useMemo(() => matchGroups(items), [items]);
+  const [groups] = useState(() => matchGroups(items));
   const [groupIdx, setGroupIdx] = useState(0);
   const [pick, setPick] = useState<Pick | null>(null);
   const [matched, setMatched] = useState<Set<string>>(new Set());
@@ -39,10 +39,14 @@ export function MatchRound({
   const summary = useRef(emptySummary());
 
   const group = groups[groupIdx];
-  const meanings = useMemo(() => shuffle(group ?? []), [group]);
+  const shuffled = useMemo(() => shuffle(group ?? []), [group]);
   if (!group) return null;
   const done = group.every((i) => matched.has(i.id));
-  const answered = summary.current.answered;
+  // A finished board lines each meaning up beside its number, so the rows read as the right pairs.
+  const meanings = done ? group : shuffled;
+  const boardMatched = group.filter((i) => matched.has(i.id));
+  const answered = summary.current.answered + boardMatched.length;
+  const firstTry = summary.current.correct + boardMatched.filter((i) => !missed.has(i.id)).length;
 
   const choose = (p: Pick) => {
     if (done || matched.has(p.id)) return;
@@ -76,8 +80,9 @@ export function MatchRound({
           ms: 0,
         });
       }
-      addResult(summary.current, { itemId: item.id, cardId: id, correct });
     }
+    // Added only after every save, together with the board change below, so the header never counts this board twice.
+    for (const item of group) addResult(summary.current, { itemId: item.id, cardId: cardId(item.id, 'forward'), correct: !missed.has(item.id) });
     setBusy(false);
     if (groupIdx + 1 >= groups.length) {
       onFinish({ ...summary.current });
@@ -103,7 +108,7 @@ export function MatchRound({
           Board {groupIdx + 1} of {groups.length}
         </span>
         <span>
-          {summary.current.correct}/{answered} first try
+          {firstTry}/{answered} first try
         </span>
       </div>
       <p className="text-sm text-muted">Tap a number, then its meaning.</p>

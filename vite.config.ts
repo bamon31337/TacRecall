@@ -79,14 +79,14 @@ export default defineConfig({
       workbox: {
         // Item pictures are left out of the install download and cached the first time each one is shown.
         globPatterns: ['**/*.{js,css,html,svg,png,json,webmanifest}'],
-        // Pictures and the radio wasm stay out of the install download. The wasm is cached the first time a radio call plays.
+        // Pictures and the radio engine (wasm and its 1.5 MB script) stay out of the install download. They are cached the first time a radio call plays.
         maximumFileSizeToCacheInBytes: 8 * 1024 * 1024,
-        globIgnores: ['**/ort/**'],
+        globIgnores: ['**/ort/**', '**/assets/radioVoice-*.js'],
         runtimeCaching: [
           {
-            urlPattern: ({ url }) => url.pathname.includes('/ort/'),
+            urlPattern: ({ url }) => url.pathname.includes('/ort/') || /\/assets\/radioVoice-[^/]+\.js$/.test(url.pathname),
             handler: 'CacheFirst',
-            options: { cacheName: 'radio-engine', expiration: { maxEntries: 4 } },
+            options: { cacheName: 'radio-engine', expiration: { maxEntries: 6 } },
           },
           {
             urlPattern: ({ url }) => url.pathname.endsWith('.webp'),

@@ -1,12 +1,12 @@
-import { useState, type ReactNode } from 'react';
-import { Link } from 'react-router-dom';
-import { speak, speakableMeaning, speakableNumber, speechSupported } from '../audio/speech';
-import { lookalikeGroups } from '../data/groups';
+import { useState } from 'react';
+import { Link, useSearchParams } from 'react-router-dom';
+import { itemSpeech, prepareRadio, unlockSpeech } from '../audio/speech';
+import { unlockAudio } from '../audio/radio';
 import type { AgencyConfig, Chunk, Item, Lesson } from '../data/types';
 import { cardId, DIRECTIONS } from '../data/types';
 import { interleave, introducedItemIds, itemsIntroducedToday, nextChunk } from '../srs/queue';
 import { reviewForecast } from '../srs/stats';
-import { useAgencyData, type AgencyData } from '../state/hooks';
+import { useAgencyData, useClockTick, type AgencyData } from '../state/hooks';
 import { introduceItems } from '../state/progress';
 import { updateSettings } from '../state/settings';
 import {
@@ -21,7 +21,8 @@ import {
   ProgressBar,
   Section,
 } from '../ui/components';
-import { ChevronRightIcon, SpeakerIcon } from '../ui/icons';
+import { HearButton } from '../ui/HearButton';
+import { ChevronRightIcon } from '../ui/icons';
 import { ConfusableHints, FamilyList, lookupPath, MnemonicEditor, RulesList } from '../ui/ItemExtras';
 import { QuizRunner, type SessionSummary } from './QuizRunner';
 import { SessionDone } from './SessionDone';
@@ -33,6 +34,7 @@ export function LearnPage() {
 }
 
 function LearnHub({ data }: { data: AgencyData }) {
+  useClockTick();
   const { deck, settings, cardList } = data;
   const now = new Date();
   const introduced = introducedItemIds(cardList);
@@ -40,25 +42,17 @@ function LearnHub({ data }: { data: AgencyData }) {
   const learnedToday = itemsIntroducedToday(cardList, now);
   const goal = settings.newItemsPerDay;
   const leftToday = Math.max(0, goal - learnedToday);
-  const readyReviews = reviewForecast(cardList, now).readyNow;
   const setNumber = chunk ? deck.chunks.findIndex((c) => c.id === chunk.id) + 1 : deck.chunks.length;
 
   return (
     <div className="flex flex-col gap-6">
-      <div>
-        <PageHeader title="Learn" />
-        <p className="text-[15px] text-muted">
-          First meeting only. Each set shows a few new items, lets you write a memory hook, then checks you both ways. After that,{' '}
-          <Link to="/review" className="font-semibold text-ink underline decoration-line underline-offset-2">
-            Review
-          </Link>{' '}
-          brings them back on a schedule. A score lives on{' '}
-          <Link to="/test" className="font-semibold text-ink underline decoration-line underline-offset-2">
-            Test
-          </Link>
-          .
-        </p>
-      </div>
+      <PageHeader title="Learn" />
+
+      {chunk && (
+        <Section title="Today" right={`${Math.min(learnedToday, goal)} of ${goal}`}>
+          <ProgressBar value={learnedToday / goal} neutral />
+        </Section>
+      )}
 
       <Section title="Your next set" right={chunk ? `set ${setNumber} of ${deck.chunks.length}` : undefined}>
         {chunk ? (
@@ -67,44 +61,38 @@ function LearnHub({ data }: { data: AgencyData }) {
               <p className="font-semibold text-ink">{deck.categoriesById.get(chunk.categoryId)!.name}</p>
               <p className="mt-0.5 font-mono text-sm text-muted">{chunk.itemIds.map((id) => deck.itemsById.get(id)!.number).join(' · ')}</p>
             </div>
-            <LinkButton to="/learn/new" variant={readyReviews && !leftToday ? 'secondary' : 'primary'}>
-              Start, {chunk.itemIds.length} item{chunk.itemIds.length === 1 ? '' : 's'}
-            </LinkButton>
-            <p className="text-xs text-muted">
-              We pick the next unread set in a fixed order so you don&apos;t have to. Letter variants stay together (28, 28A–28D), and
-              signals and codes take turns. Picking a favorite category yourself would make a handful feel easy without making them last.
+            {leftToday > 0 ? (
+              <LinkButton to="/learn/new">{`Start, ${chunk.itemIds.length} item${chunk.itemIds.length === 1 ? '' : 's'}`}</LinkButton>
+            ) : (
+              <>
+                <p className="text-sm text-ink">
+                  Today&apos;s goal of {goal} new items is done. Spreading new items across days helps them stick, so extra time is best
+                  spent on Review.
+                </p>
+                <LinkButton to="/learn/new?anyway=1" variant="secondary">
+                  {`Learn ${chunk.itemIds.length} more anyway`}
+                </LinkButton>
+              </>
+            )}
+            <p className="text-sm text-muted">
+              You see each item, write a memory hook, then answer a short quiz both ways. Sets are up to 5 items. The next one is here when
+              you finish.
             </p>
           </Panel>
         ) : (
           <Panel>
             <p className="font-semibold text-ink">You've met all {deck.items.length} items.</p>
-            <p className="mt-1 text-sm text-muted">Review keeps them fresh. Test is where you get a score.</p>
+            <p className="mt-1 text-sm text-muted">
+              <Link to="/review" className="font-semibold text-ink underline decoration-line underline-offset-2">
+                Review
+              </Link>{' '}
+              keeps them fresh.
+            </p>
           </Panel>
         )}
       </Section>
 
-      {chunk && (
-        <Section title="Daily goal" right={`${Math.min(learnedToday, goal)} of ${goal} new today`}>
-          <ProgressBar value={learnedToday / goal} neutral />
-          <p className="mt-2 text-sm text-muted">
-            {leftToday
-              ? `Home's Learn number is this leftover: ${leftToday} of today's ${goal}. `
-              : "Today's new-item goal is done. You can keep going, but extra time is better spent on Review. "}
-            Spreading new items over several days helps them stick. Change the goal in Settings.
-          </p>
-          {readyReviews > 0 && (
-            <Link to="/review" className="mt-3 flex items-center justify-between rounded-md border border-line bg-surface px-4 py-3 text-sm">
-              <span className="text-ink">
-                <span className="font-semibold">{readyReviews} review question{readyReviews === 1 ? '' : 's'}</span> ready. Do those first;
-                they're the ones about to slip.
-              </span>
-              <ChevronRightIcon size={16} className="shrink-0 text-faint" />
-            </Link>
-          )}
-        </Section>
-      )}
-
-      <SideBySide deck={deck} agency={data.agency} />
+      <Families deck={deck} agency={data.agency} />
 
       <Section title="Rules to remember">
         <RulesList lessons={deck.lessons} />
@@ -113,101 +101,82 @@ function LearnHub({ data }: { data: AgencyData }) {
   );
 }
 
-function SideBySide({ deck, agency }: { deck: AgencyData['deck']; agency: AgencyConfig }) {
+/** A column count that fills every row. Falls back when the count has no tidy divisor. */
+function fullRows(count: number): number {
+  for (const columns of [6, 5, 4, 3]) if (count % columns === 0) return columns;
+  return 4;
+}
+
+function Families({ deck, agency }: { deck: AgencyData['deck']; agency: AgencyConfig }) {
   const families = [...deck.families.values()]
     .filter((f) => f.itemIds.length >= 2)
-    .sort((a, b) => a.base - b.base || a.kind.localeCompare(b.kind));
-  const lookalikes = lookalikeGroups(deck)
-    .map((ids) => ids.map((id) => deck.itemsById.get(id)!))
-    .sort((a, b) => a[0].base - b[0].base || a[0].kind.localeCompare(b[0].kind));
-  if (!families.length && !lookalikes.length) return null;
+    .sort((a, b) => a.base - b.base || a.kind.localeCompare(b.kind))
+    .map((f) => ({
+      id: f.id,
+      chip: String(f.base),
+      heading: `${agency.kindLabels[f.kind].singular} ${f.base}`,
+      items: f.itemIds.map((id) => deck.itemsById.get(id)!),
+    }));
+  const [picked, setPicked] = useState<string | null>(null);
+  const active = families.find((f) => f.id === picked) ?? families[0];
+  if (!active) return null;
+  const columns = fullRows(families.length);
 
   return (
-    <Section title="Side by side">
-      <p className="mb-3 text-sm text-muted">
-        Letter variants, and the other numbers that get mixed up. Read the differences. Two choices would be too easy, and the exam asks you to write the answer.
-      </p>
-      <ul className="divide-y divide-line rounded-md border border-line bg-surface">
-        {families.length > 0 && (
-          <Fold title="Letter families" hint={`${families.length} groups of the same number`}>
-            {families.map((f) => {
-              const items = f.itemIds.map((id) => deck.itemsById.get(id)!);
-              return (
-                <Group key={f.id} label={`${agency.kindLabels[f.kind].singular} ${items.map((i) => i.number).join(' · ')}`}>
-                  {items.map((item) => (
-                    <MemberRow key={item.id} item={item} />
-                  ))}
-                </Group>
-              );
-            })}
-          </Fold>
-        )}
-        {lookalikes.length > 0 && (
-          <Fold title="Look-alikes" hint={`${lookalikes.length} sets that are easy to mix up`}>
-            {lookalikes.map((items) => {
-              const mixed = new Set(items.map((i) => i.kind)).size > 1;
-              const label = items.map((i) => (mixed ? `${agency.kindLabels[i.kind].singular} ${i.number}` : i.number)).join(' · ');
-              return (
-                <Group key={items.map((i) => i.id).join()} label={label}>
-                  {items.map((item) => (
-                    <MemberRow key={item.id} item={item} kind={mixed ? agency.kindLabels[item.kind].singular : undefined} />
-                  ))}
-                </Group>
-              );
-            })}
-          </Fold>
-        )}
-      </ul>
+    <Section title="Families">
+      <div className="mb-3 grid gap-1.5" style={{ gridTemplateColumns: `repeat(${columns}, minmax(0, 1fr))` }}>
+        {families.map((f) => {
+          const on = f.id === active.id;
+          return (
+            <button
+              key={f.id}
+              type="button"
+              aria-pressed={on}
+              onClick={() => setPicked(f.id)}
+              className={`min-h-9 rounded-md border font-mono text-sm ${
+                on ? 'border-ink bg-surface font-semibold text-ink' : 'border-transparent bg-sunken text-muted'
+              }`}
+            >
+              {f.chip}
+            </button>
+          );
+        })}
+      </div>
+      <div className="overflow-hidden rounded-md border border-line bg-surface">
+        <p className="label px-4 pt-3 pb-1">{active.heading}</p>
+        <ul>
+          {active.items.map((item) => (
+            <li key={item.id} className="border-t border-line">
+              <Link to={lookupPath(item)} className="flex items-baseline gap-3 px-4 py-2.5 text-sm">
+                <span className="w-12 shrink-0 font-mono font-semibold text-ink">{item.number}</span>
+                <span className="min-w-0 flex-1 text-ink">{item.meaning}</span>
+                <ChevronRightIcon size={14} className="shrink-0 self-center text-faint" />
+              </Link>
+            </li>
+          ))}
+        </ul>
+      </div>
     </Section>
-  );
-}
-
-function Fold({ title, hint, children }: { title: string; hint: string; children: ReactNode }) {
-  return (
-    <li>
-      <details className="group px-4 py-3">
-        <summary className="flex cursor-pointer list-none items-center justify-between gap-3">
-          <span className="min-w-0">
-            <span className="block text-[15px] font-semibold text-ink">{title}</span>
-            <span className="mt-0.5 block text-xs text-muted">{hint}</span>
-          </span>
-          <ChevronRightIcon size={16} className="shrink-0 text-faint transition group-open:rotate-90" />
-        </summary>
-        <div className="mt-3 flex flex-col gap-4 border-t border-line pt-3">{children}</div>
-      </details>
-    </li>
-  );
-}
-
-function Group({ label, children }: { label: string; children: ReactNode }) {
-  return (
-    <div>
-      <p className="font-mono text-xs font-semibold text-muted">{label}</p>
-      <ul className="mt-1">{children}</ul>
-    </div>
-  );
-}
-
-function MemberRow({ item, kind }: { item: Item; kind?: string }) {
-  return (
-    <li>
-      <Link to={lookupPath(item)} className="flex items-baseline gap-3 py-2 text-sm">
-        <span className="shrink-0 font-mono font-semibold text-ink">
-          {kind ? `${kind} ` : ''}
-          {item.number}
-        </span>
-        <span className="min-w-0 flex-1 text-muted">{item.meaning}</span>
-        <ChevronRightIcon size={14} className="shrink-0 self-center text-faint" />
-      </Link>
-    </li>
   );
 }
 
 export function LearnNewPage() {
   const data = useAgencyData();
+  const [params] = useSearchParams();
   const [round, setRound] = useState(0);
+  const [pastGoal, setPastGoal] = useState(params.get('anyway') === '1');
   if (!data) return <Loading />;
-  return <LearnSession key={round} data={data} onNext={() => setRound((r) => r + 1)} />;
+  return (
+    <LearnSession
+      key={round}
+      data={data}
+      skipGate={pastGoal}
+      onNext={(anyway) => {
+        if (anyway) setPastGoal(true);
+        setRound((r) => r + 1);
+      }}
+    />
+  );
 }
 
 function lessonsFor(data: AgencyData, chunk: Chunk): Lesson[] {
@@ -219,11 +188,11 @@ function lessonsFor(data: AgencyData, chunk: Chunk): Lesson[] {
 
 type Phase = 'gate' | 'lessons' | 'intro' | 'quiz' | 'done';
 
-function LearnSession({ data, onNext }: { data: AgencyData; onNext: () => void }) {
+function LearnSession({ data, skipGate, onNext }: { data: AgencyData; skipGate: boolean; onNext: (anyway: boolean) => void }) {
   const { deck, settings } = data;
   const [chunk] = useState(() => nextChunk(deck, introducedItemIds(data.cardList)));
   const [lessons] = useState(() => (chunk ? lessonsFor(data, chunk) : []));
-  const overQuota = itemsIntroducedToday(data.cardList, new Date()) >= settings.newItemsPerDay;
+  const overQuota = !skipGate && itemsIntroducedToday(data.cardList, new Date()) >= settings.newItemsPerDay;
   const [phase, setPhase] = useState<Phase>(() => (overQuota ? 'gate' : lessons.length ? 'lessons' : 'intro'));
   const [lessonIdx, setLessonIdx] = useState(0);
   const [introIdx, setIntroIdx] = useState(0);
@@ -250,6 +219,16 @@ function LearnSession({ data, onNext }: { data: AgencyData; onNext: () => void }
   const category = deck.categoriesById.get(chunk.categoryId)!;
 
   const startQuiz = async () => {
+    // Speech has to be unlocked inside this tap, before the quiz reads the first question.
+    unlockSpeech();
+    unlockAudio();
+    if (settings.speakPrompts && settings.sound === 'radio') {
+      try {
+        await prepareRadio();
+      } catch {
+        // playSound falls back to the clear voice if the radio voice does not load.
+      }
+    }
     await introduceItems(items);
     setQueue(interleave(items.flatMap((i) => DIRECTIONS.map((d) => cardId(i.id, d)))));
     setPhase('quiz');
@@ -279,7 +258,15 @@ function LearnSession({ data, onNext }: { data: AgencyData; onNext: () => void }
     const last = lessonIdx === lessons.length - 1;
     return (
       <div className="flex flex-col gap-4">
-        <PageHeader title="A rule first" back="/learn" />
+        <PageHeader
+          title="A rule first"
+          back="/learn"
+          right={
+            <span className="font-mono text-sm text-muted">
+              {lessonIdx + 1}/{lessons.length}
+            </span>
+          }
+        />
         <Panel className="border-l-4 border-l-accent">
           <h2 className="mb-3 text-xl font-bold text-ink">{lesson.title}</h2>
           <ul className="space-y-2 text-ink">
@@ -316,7 +303,7 @@ function LearnSession({ data, onNext }: { data: AgencyData; onNext: () => void }
           }
         />
         <IntroCard data={data} item={item} />
-        <div className="grid grid-cols-2 gap-2">
+        <div className="sticky bottom-2 z-10 grid grid-cols-2 gap-2 bg-paper py-2">
           <Button variant="secondary" disabled={introIdx === 0} onClick={() => setIntroIdx((i) => i - 1)}>
             Back
           </Button>
@@ -358,18 +345,18 @@ function LearnSession({ data, onNext }: { data: AgencyData; onNext: () => void }
         data={data}
         summary={summary!}
         title={`${category.name}: new set done`}
-        note={`These items now come back in Review, first in a day or two. They count as remembered both ways once you get them right after that gap.${
+        note={`These come back in Review after a short gap, then again in a day or two. They count as remembered both ways once you get them right after that longer gap.${
           hasMore && goalLeft <= 0 ? " That's today's goal for new items done." : ''
         }`}
       >
-        {hasMore && goalLeft > 0 && <Button onClick={onNext}>Learn the next set</Button>}
+        {hasMore && goalLeft > 0 && <Button onClick={() => onNext(false)}>Learn the next set</Button>}
         {reviewsReady > 0 && (
           <LinkButton to="/review/session" variant={hasMore && goalLeft > 0 ? 'secondary' : 'primary'}>
             Review {reviewsReady} ready question{reviewsReady === 1 ? '' : 's'}
           </LinkButton>
         )}
         {hasMore && goalLeft <= 0 && (
-          <Button variant="secondary" onClick={onNext}>
+          <Button variant="secondary" onClick={() => onNext(true)}>
             Learn another set anyway
           </Button>
         )}
@@ -386,26 +373,23 @@ function IntroCard({ data, item }: { data: AgencyData; item: Item }) {
   const label = agency.kindLabels[item.kind].singular;
   return (
     <Panel className="flex flex-col gap-4">
-      <ItemImage item={item} agency={agency} show={settings.showImages} />
+      <ItemImage item={item} agency={agency} show={settings.showImages} className="mx-auto max-h-40 w-full !aspect-auto object-cover" />
       <div className="flex items-start justify-between">
         <ItemNumber item={item} agency={agency} size="xl" />
-        {speechSupported() && (
-          <button
-            type="button"
-            className="p-2 text-muted hover:text-ink"
-            aria-label="Hear it"
-            onClick={() => void speak(`${label} ${speakableNumber(item.number)}. ${speakableMeaning(item.meaning)}`, settings.speechRate, settings.speaker)}
-          >
-            <SpeakerIcon size={22} />
-          </button>
-        )}
+        <HearButton
+          text={itemSpeech(item, label)}
+          settings={settings}
+          showLabel={false}
+          iconSize={22}
+          className="p-2 text-muted hover:text-ink"
+        />
       </div>
       <div>
         <p className="text-2xl leading-tight font-semibold text-ink">{item.meaning}</p>
         <CategoryTag item={item} deck={deck} />
       </div>
       <FamilyList item={item} deck={deck} agency={agency} />
-      <ConfusableHints item={item} deck={deck} agency={agency} />
+      <ConfusableHints item={item} deck={deck} agency={agency} skipFamily />
       <MnemonicEditor key={item.id} item={item} value={mnemonics.get(item.id)} />
     </Panel>
   );

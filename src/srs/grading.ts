@@ -12,6 +12,8 @@ const SYNONYMS: Record<string, string> = {
   cellphone: 'mobile',
   car: 'vehicle',
   dead: 'doa',
+  canine: 'k9',
+  tech: 'technician',
 };
 
 export function normalizeText(s: string): string {
@@ -19,6 +21,9 @@ export function normalizeText(s: string): string {
     .toLowerCase()
     .replace(/&/g, ' and ')
     .replace(/hit[\s-]*(and|&)?[\s-]*(run|skip)/g, 'hitskip')
+    .replace(/\bdead[\s-]+on[\s-]+arrival\b/g, 'doa')
+    .replace(/\bhazardous[\s-]+materials?\b/g, 'hazmat')
+    .replace(/\bk[\s-]+9\b/g, 'k9')
     .replace(/[^a-z0-9]+/g, ' ')
     .trim();
 }

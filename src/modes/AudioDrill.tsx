@@ -21,7 +21,7 @@ export function AudioDrill() {
 }
 
 function AudioInner({ data }: { data: AgencyData }) {
-  const [channel, setChannel] = useState<Channel>('radio');
+  const [channel, setChannel] = useState<Channel>(data.settings.sound);
   const [dir, setDir] = useState<DirChoice>('mixed');
   const [queue, setQueue] = useState<string[] | null>(null);
   const [summary, setSummary] = useState<SessionSummary | null>(null);
@@ -97,8 +97,9 @@ function AudioInner({ data }: { data: AgencyData }) {
     <div className="flex flex-col gap-4">
       <PageHeader title="Radio ear training" back="/test" />
       <p className="text-[15px] text-muted">
-        Hear the call and answer. Clear is this phone&apos;s voice. Radio is a dispatcher through a handheld speaker, with hiss and a squelch
-        tail. The speaker (female or male) is in Settings. Only items you&apos;ve already learned are used.
+        Hear the call and answer. This starts with the sound from Settings. Clear is this phone&apos;s voice. Radio is a dispatcher through a
+        handheld speaker, with hiss and a squelch tail. You can use the other sound for this round. Only items you&apos;ve already learned
+        are used.
       </p>
       <Panel className="flex flex-col gap-4">
         <div>

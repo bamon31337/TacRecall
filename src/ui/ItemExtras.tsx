@@ -66,13 +66,13 @@ export function MnemonicEditor({ item, value, compact = false }: { item: Item; v
         <textarea
           value={text}
           onChange={(e) => setText(e.target.value)}
-          rows={2}
-          placeholder={`A picture, rhyme, or story linking ${item.number} to "${item.meaning}". Hooks you make up yourself stick best.`}
+          rows={3}
+          placeholder="A picture, rhyme, or story in your own words. Hooks you make up yourself stick best."
           className="w-full rounded-md border border-line bg-paper p-3 text-ink placeholder:text-faint focus:border-ink focus:outline-none"
         />
       </label>
       <div className="flex items-center justify-end gap-2">
-        {dirty ? <span className="mr-auto text-xs text-muted">Not saved yet</span> : justSaved && <span className="mr-auto text-xs text-good">Saved</span>}
+        {dirty ? <span className="mr-auto text-xs text-muted">Not saved yet. Kept if you move on.</span> : justSaved && <span className="mr-auto text-xs text-good">Saved</span>}
         {(compact || saved) && (
           <Button
             variant="ghost"
@@ -97,17 +97,33 @@ export function lookupPath(item: Item): string {
   return `/lookup/${encodeURIComponent(item.id)}`;
 }
 
-/** "Don't mix up with" list for an item's confusable neighbors. `linked` makes each one open its Lookup page. */
-export function ConfusableHints({ item, deck, agency, linked = false }: { item: Item; deck: Deck; agency: AgencyConfig; linked?: boolean }) {
-  if (!item.confusableWith.length) return null;
-  const sameMeaning = item.confusableWith
+/**
+ * "Don't mix up with" list for an item's confusable neighbors. `linked` makes each one open its Lookup page.
+ * `skipFamily` leaves out letter variants of the same number, for screens that already show the family list.
+ */
+export function ConfusableHints({
+  item,
+  deck,
+  agency,
+  linked = false,
+  skipFamily = false,
+}: {
+  item: Item;
+  deck: Deck;
+  agency: AgencyConfig;
+  linked?: boolean;
+  skipFamily?: boolean;
+}) {
+  const others = skipFamily ? item.confusableWith.filter((id) => deck.itemsById.get(id)!.familyId !== item.familyId) : item.confusableWith;
+  if (!others.length) return null;
+  const sameMeaning = others
     .map((id) => deck.itemsById.get(id)!)
     .filter((o) => o.kind !== item.kind && o.meaning.toLowerCase() === item.meaning.toLowerCase());
   return (
     <div className="border-l-2 border-accent pl-3 text-sm">
       <p className="label mb-1">Don't mix up with</p>
       <ul className="space-y-0.5 text-muted">
-        {item.confusableWith.map((id) => {
+        {others.map((id) => {
           const o = deck.itemsById.get(id)!;
           const content = (
             <>

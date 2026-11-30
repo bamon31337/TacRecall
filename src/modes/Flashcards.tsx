@@ -1,8 +1,10 @@
 import { useRef, useState, type PointerEvent as ReactPointerEvent } from 'react';
+import { itemSpeech, promptSpeech, stopSpeaking } from '../audio/speech';
 import type { Item } from '../data/types';
 import { shuffle } from '../srs/questions';
 import { useAgencyData, type AgencyData } from '../state/hooks';
 import { Button, CategoryTag, ItemImage, ItemNumber, Loading, PageHeader, Panel, Segmented } from '../ui/components';
+import { HearButton } from '../ui/HearButton';
 import { ConfusableHints, FamilyList, MnemonicEditor } from '../ui/ItemExtras';
 
 /** Movement before a gesture counts as horizontal or vertical. */
@@ -31,6 +33,7 @@ function Deck({ data, items: initial }: { data: AgencyData; items: Item[] }) {
 
   const item = items[idx];
   const go = (d: number) => {
+    stopSpeaking();
     setFlipped(false);
     setPeeked(false);
     setIdx((i) => (i + d + items.length) % items.length);
@@ -41,6 +44,7 @@ function Deck({ data, items: initial }: { data: AgencyData; items: Item[] }) {
       suppressClick.current = false;
       return;
     }
+    stopSpeaking();
     setFlipped((v) => !v);
   };
 
@@ -107,6 +111,7 @@ function Deck({ data, items: initial }: { data: AgencyData; items: Item[] }) {
       <Segmented
         value={front}
         onChange={(v) => {
+          stopSpeaking();
           setFront(v);
           setFlipped(false);
           setPeeked(false);
@@ -118,7 +123,7 @@ function Deck({ data, items: initial }: { data: AgencyData; items: Item[] }) {
       />
       <div
         data-card
-        className="select-none"
+        className={`flex select-none flex-col ${data.settings.showImages ? 'min-h-[25rem]' : 'min-h-[16rem]'}`}
         style={{
           transform: dragX ? `translateX(${dragX}px)` : undefined,
           transition: dragging ? 'none' : 'transform 160ms ease-out',
@@ -155,7 +160,7 @@ function Deck({ data, items: initial }: { data: AgencyData; items: Item[] }) {
       {flipped && (
         <div className="flex flex-col gap-4">
           <FamilyList item={item} deck={data.deck} agency={data.agency} linked />
-          <ConfusableHints item={item} deck={data.deck} agency={data.agency} linked />
+          <ConfusableHints item={item} deck={data.deck} agency={data.agency} linked skipFamily />
           {data.settings.hookDisplay !== 'off' && (
             <div data-no-swipe>
               <MnemonicEditor key={item.id} item={item} value={data.mnemonics.get(item.id)} />
@@ -186,11 +191,11 @@ function Front({
   const hook = mnemonics.get(item.id);
   const canPeek = settings.hookDisplay === 'hint' && !!hook;
   return (
-    <div className="flex flex-col gap-3">
+    <div className="flex flex-1 flex-col gap-3">
       <button
         type="button"
         onClick={onFlip}
-        className="flex min-h-52 flex-col items-center justify-center gap-3 rounded-md border border-line bg-surface p-6 text-center"
+        className="flex min-h-52 flex-1 flex-col items-center justify-center gap-3 rounded-md border border-line bg-surface p-6 text-center"
       >
         {front === 'number' ? (
           <span className="font-mono text-7xl font-semibold tracking-tight text-ink">{item.number}</span>
@@ -202,6 +207,11 @@ function Front({
         )}
         <span className="label">Tap to flip</span>
       </button>
+      <HearButton
+        text={promptSpeech(item, front === 'number' ? 'forward' : 'reverse', data.agency.kindLabels[item.kind].singular)}
+        settings={settings}
+        className="self-center inline-flex items-center gap-1.5 pb-1 text-sm text-muted hover:text-ink"
+      />
       {canPeek &&
         (peeked ? (
           <div data-no-swipe className="rounded-md border border-dashed border-line bg-paper p-3 text-[15px]">
@@ -230,7 +240,7 @@ function Back({
 }) {
   const { agency, deck, settings } = data;
   return (
-    <Panel className="flex flex-col gap-3">
+    <Panel className="flex flex-1 flex-col justify-center gap-3">
       <button type="button" onClick={onFlip} className="flex flex-col items-center gap-3 text-center">
         {showPicture && (
           <ItemImage item={item} agency={agency} show={settings.showImages} className="w-full max-w-[200px]" />
@@ -241,6 +251,7 @@ function Back({
           <CategoryTag item={item} deck={deck} />
         </span>
       </button>
+      <HearButton text={itemSpeech(item, agency.kindLabels[item.kind].singular)} settings={settings} className="self-center inline-flex items-center gap-1.5 text-sm text-muted hover:text-ink" />
     </Panel>
   );
 }

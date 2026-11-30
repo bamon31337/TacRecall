@@ -25,20 +25,20 @@ export const TEST_PRESETS: { id: string; title: string; body: string; spec: Test
   {
     id: 'quick',
     title: 'Quick mix',
-    body: '25 questions, either way. Multiple choice while an item is new, typing once you know it. The answer shows after each one.',
-    spec: { categoryIds: [], direction: 'mixed', type: 'auto', length: 25, includeUnlearned: true },
+    body: 'Up to 25 questions from items you have already learned, either way. Multiple choice while an item is new, typing once you know it. The answer shows after each one.',
+    spec: { categoryIds: [], direction: 'mixed', type: 'auto', length: 25, includeUnlearned: false },
   },
   {
     id: 'meaning',
     title: 'Write the meaning',
-    body: '25 questions. You see the number and type the meaning — the real test’s direction — and the answer shows after each one.',
-    spec: { categoryIds: [], direction: 'forward', type: 'typed', length: 25, includeUnlearned: true },
+    body: 'Up to 25 questions from items you have already learned. You see the number and type the meaning, and the answer shows after each one.',
+    spec: { categoryIds: [], direction: 'forward', type: 'typed', length: 25, includeUnlearned: false },
   },
   {
     id: 'number',
     title: 'Write the number',
-    body: '25 questions. You see the meaning and type the number. The answer shows after each one.',
-    spec: { categoryIds: [], direction: 'reverse', type: 'typed', length: 25, includeUnlearned: true },
+    body: 'Up to 25 questions from items you have already learned. You see the meaning and type the number. The answer shows after each one.',
+    spec: { categoryIds: [], direction: 'reverse', type: 'typed', length: 25, includeUnlearned: false },
   },
 ];
 

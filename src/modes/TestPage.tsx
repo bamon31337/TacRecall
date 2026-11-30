@@ -1,7 +1,7 @@
 import { useState, type ReactNode } from 'react';
 import { Link, Navigate, useNavigate, useSearchParams } from 'react-router-dom';
 import { unlockAudio } from '../audio/radio';
-import { speechSupported, unlockSpeech } from '../audio/speech';
+import { prepareRadio, speechSupported, unlockSpeech } from '../audio/speech';
 import { parseCardId } from '../data/types';
 import {
   buildTestQueue,
@@ -22,7 +22,7 @@ import { introducedItemIds } from '../srs/queue';
 import { useAgencyData, type AgencyData } from '../state/hooks';
 import { addTestResult, lastExam, updateSettings, type SavedTest } from '../state/settings';
 import { Button, formatWhen, inputCls, LinkButton, Loading, PageHeader, Panel, pct, Section, Segmented, Switch } from '../ui/components';
-import { ChevronRightIcon } from '../ui/icons';
+import { ChevronRightIcon, RadioIcon, StopwatchIcon } from '../ui/icons';
 import { MatchRound } from './MatchRound';
 import { QuizRunner, type SessionSummary } from './QuizRunner';
 import { SessionDone } from './SessionDone';
@@ -61,12 +61,23 @@ export function TestHubPage() {
   return <TestHub data={data} />;
 }
 
+const TILES: { id: string; title: string; detail: string }[] = [
+  { id: 'quick', title: 'Quick mix', detail: 'Learned items · either way' },
+  { id: 'meaning', title: 'Write the meaning', detail: 'Learned items · you type' },
+  { id: 'number', title: 'Write the number', detail: 'Learned items · you type' },
+];
+
 function TestHub({ data }: { data: AgencyData }) {
   const { deck, settings } = data;
   const now = new Date();
   const history = settings.testHistory.filter((t) => t.agencyId === deck.agencyId).slice(0, 5);
   const exam = lastExam(settings, deck.agencyId);
   const examMisses = exam?.missedItemIds?.length ?? 0;
+  const inProgress = settings.examInProgress?.agencyId === deck.agencyId ? settings.examInProgress : null;
+  const saved = settings.savedTests.flatMap((t) => {
+    const spec = sanitizeSpec(deck, t.spec);
+    return spec ? [{ ...t, spec }] : [];
+  });
 
   return (
     <div className="flex flex-col gap-6">
@@ -77,45 +88,88 @@ function TestHub({ data }: { data: AgencyData }) {
           <Link to="/review" className="font-semibold text-ink underline decoration-line underline-offset-2">
             Review
           </Link>{' '}
-          decides what is due; this page does not. The short tests show the answer after each question. The final exam waits until the end.
+          decides what is due.
         </p>
       </div>
 
-      <Section title="Sit a test">
-        <div className="flex flex-col gap-2">
-          {TEST_PRESETS.map((p) => (
-            <TestCard key={p.id} to={`/test/run?${encodeSpec(p.spec)}`} title={p.title} body={p.body} />
-          ))}
-          {settings.savedTests.map((t) => {
-            const spec = sanitizeSpec(deck, t.spec);
-            if (!spec) return null;
-            return <TestCard key={t.id} to={`/test/run?${encodeSpec(spec)}`} title={t.name} body={describeTest(deck, data.agency, spec)} />;
-          })}
-          <TestCard to="/test/new" title="Custom test" body="Choose the scope, direction, question type, and length. Save a setup to start it again from here." />
-          <TestCard
-            to="/exam"
-            title="Final exam"
-            body={`All ${deck.items.length}, typed, in random order. You don't see any answers until the score at the end.`}
-            stat={exam && exam.total ? pct(exam.correct / exam.total) : undefined}
-            statLabel="last score"
-          />
-          {examMisses > 0 && exam && (
-            <TestCard
-              to="/test/misses"
-              title="Exam misses"
-              body={`The ${examMisses} you got wrong on your last final exam (${formatWhen(new Date(exam.at), now)}), asked both ways.`}
-            />
+      <div className="flex flex-col gap-2">
+        <Link
+          to="/exam"
+          className="relative flex items-center gap-3 rounded-md border border-line bg-surface p-4 pl-5 before:absolute before:inset-y-0 before:left-0 before:w-1 before:rounded-l-md before:bg-accent active:translate-y-px"
+        >
+          <span className="min-w-0 flex-1">
+            <span className="block text-lg font-bold text-ink">Final exam</span>
+            <span className="mt-0.5 block text-sm text-muted">
+              {inProgress
+                ? `In progress: ${inProgress.answers.length} of ${inProgress.cardIds.length} answered. Tap to resume.`
+                : `All ${deck.items.length}, typed. The score waits until the end.`}
+            </span>
+          </span>
+          {exam && exam.total ? (
+            <span className="shrink-0 text-right">
+              <span className="block font-mono text-2xl leading-none font-semibold text-ink">{pct(exam.correct / exam.total)}</span>
+              <span className="mt-1 block text-[11px] text-muted">last score</span>
+            </span>
+          ) : (
+            <ChevronRightIcon size={16} className="shrink-0 text-faint" />
           )}
-          <p className="mt-1 text-xs text-muted">
-            Answers on items you&apos;ve learned also count as reviews. Items you haven&apos;t learned yet are scored but not added to your
-            schedule. Pictures and memory hooks follow{' '}
-            <Link to="/settings" className="font-semibold text-ink underline decoration-line underline-offset-2">
-              Settings
-            </Link>
-            .
-          </p>
+        </Link>
+        {examMisses > 0 && exam && (
+          <Link to="/test/misses" className="self-start text-sm font-semibold text-ink underline decoration-line underline-offset-2">
+            Practice the {examMisses} you missed
+          </Link>
+        )}
+      </div>
+
+      <Section title="A short test" right="answer after each one">
+        <div className="grid grid-cols-2 gap-2">
+          {TILES.map((tile) => {
+            const preset = TEST_PRESETS.find((p) => p.id === tile.id)!;
+            return <TestTile key={tile.id} to={`/test/run?${encodeSpec(preset.spec)}`} title={tile.title} detail={tile.detail} />;
+          })}
+          <TestTile to="/test/new" title="Custom" detail="Scope, type, length" />
         </div>
+        {saved.length > 0 && (
+          <ul className="mt-2 flex flex-col gap-2">
+            {saved.map((t) => (
+              <li key={t.id}>
+                <Link
+                  to={`/test/run?${encodeSpec(t.spec)}`}
+                  className="flex items-center gap-3 rounded-md border border-line bg-surface px-3 py-2.5 active:translate-y-px"
+                >
+                  <span className="min-w-0 flex-1">
+                    <span className="block font-semibold text-ink">{t.name}</span>
+                    <span className="block truncate text-xs text-muted">{describeTest(deck, data.agency, t.spec)}</span>
+                  </span>
+                  <ChevronRightIcon size={16} className="shrink-0 text-faint" />
+                </Link>
+              </li>
+            ))}
+          </ul>
+        )}
+        <p className="mt-2 text-xs text-muted">
+          These use items you&apos;ve already learned, and the answers count as reviews. A custom test can add items you haven&apos;t learned
+          yet; those are scored and not added to your schedule. The final exam is the full list.
+        </p>
       </Section>
+
+      <div className="overflow-hidden rounded-md border border-line bg-surface">
+        <p className="border-b border-line px-4 py-2.5 text-sm text-muted">
+          Same items, on a clock or over the radio. A miss still counts as a review.
+        </p>
+        <div className="grid grid-cols-2 divide-x divide-line">
+          <Link to="/test/audio" className="flex flex-col gap-2 p-4 active:bg-sunken">
+            <RadioIcon size={22} className="text-muted" />
+            <span className="font-semibold text-ink">Radio</span>
+            <span className="text-xs text-muted">Hear the call, then answer.</span>
+          </Link>
+          <Link to="/test/speed" className="flex flex-col gap-2 p-4 active:bg-sunken">
+            <StopwatchIcon size={22} className="text-muted" />
+            <span className="font-semibold text-ink">Speed</span>
+            <span className="text-xs text-muted">60 seconds, three strikes.</span>
+          </Link>
+        </div>
+      </div>
 
       {history.length > 0 && (
         <Section title="Recent scores">
@@ -133,55 +187,15 @@ function TestHub({ data }: { data: AgencyData }) {
           </ul>
         </Section>
       )}
-
-      <Section title="On a clock, or over the radio">
-        <p className="mb-2 text-sm text-muted">
-          Same items, worse conditions. A miss still counts as a review. Speed warns you when the set is not solid yet.
-        </p>
-        <div className="flex flex-col gap-2">
-          <TestCard
-            to="/test/audio"
-            title="Radio ear training"
-            body="Hear the call and answer. Clear is this phone's voice. Radio is a dispatcher through a handheld speaker. Female or male is in Settings."
-          />
-          <TestCard
-            to="/test/speed"
-            title="Speed drill"
-            body="60 seconds, three strikes, multiple choice. Always open. If the set isn't solid yet, the page warns you — a miss still counts as a review."
-          />
-        </div>
-      </Section>
     </div>
   );
 }
 
-function TestCard({
-  to,
-  title,
-  body,
-  stat,
-  statLabel,
-}: {
-  to: string;
-  title: string;
-  body: string;
-  stat?: string;
-  statLabel?: string;
-}) {
+function TestTile({ to, title, detail }: { to: string; title: string; detail: string }) {
   return (
-    <Link to={to} className="flex items-center gap-3 rounded-md border border-line bg-surface p-4 transition hover:border-muted active:translate-y-px">
-      <span className="min-w-0 flex-1">
-        <span className="block text-[16px] font-semibold text-ink">{title}</span>
-        <span className="mt-0.5 block text-sm text-muted">{body}</span>
-      </span>
-      {stat ? (
-        <span className="shrink-0 text-right">
-          <span className="block font-mono text-xl leading-none font-semibold text-ink">{stat}</span>
-          <span className="text-[11px] text-muted">{statLabel}</span>
-        </span>
-      ) : (
-        <ChevronRightIcon size={16} className="shrink-0 text-faint" />
-      )}
+    <Link to={to} className="flex min-h-[4.75rem] flex-col justify-between rounded-md border border-line bg-surface p-3 active:translate-y-px">
+      <span className="font-semibold text-ink">{title}</span>
+      <span className="text-xs text-muted">{detail}</span>
     </Link>
   );
 }
@@ -315,6 +329,7 @@ export function TestBuilder({ data }: { data: AgencyData }) {
           value={spec.direction}
           onChange={(direction) => set({ direction })}
           cols={2}
+          disabled={spec.type === 'match'}
           options={[
             { value: 'mixed', label: 'Either', sub: 'random each time' },
             { value: 'both', label: 'Both ways', sub: 'each item twice' },
@@ -360,13 +375,14 @@ export function TestBuilder({ data }: { data: AgencyData }) {
           value={name}
           onChange={(e) => setName(e.target.value)}
           placeholder="Weeknight codes"
+          aria-label="Name for this setup"
           maxLength={40}
           className={inputCls}
         />
       </Field>
       {savedNote && <p className="text-sm text-muted">{savedNote}</p>}
 
-      <div className="grid grid-cols-2 gap-2">
+      <div className="sticky bottom-0 z-10 -mx-4 -mb-4 grid grid-cols-2 gap-2 rounded-b-md border-t border-line bg-surface p-4">
         <Button variant="secondary" disabled={!name.trim() || noScope} onClick={saveSetup}>
           Save
         </Button>
@@ -402,8 +418,10 @@ function TestRun({ data, spec, onAgain }: { data: AgencyData; spec: TestSpec; on
   const { deck, agency } = data;
   const [queue] = useState(() => buildTestQueue(deck, spec, introducedItemIds(data.cardList)));
   const [audioReady, setAudioReady] = useState(spec.type !== 'audio');
+  const [audioPreparing, setAudioPreparing] = useState(false);
   const [summary, setSummary] = useState<SessionSummary | null>(null);
-  const label = `${describeScope(deck, agency, spec.categoryIds)} · ${TYPE_LABEL[spec.type]}`;
+  const scope = !spec.categoryIds.length && !spec.includeUnlearned ? 'Learned items' : describeScope(deck, agency, spec.categoryIds);
+  const label = `${scope} · ${TYPE_LABEL[spec.type]}`;
   const learned = introducedItemIds(data.cardList);
   const unlearnedCount = new Set(queue.map((id) => parseCardId(id).itemId).filter((id) => !learned.has(id))).size;
 
@@ -456,17 +474,26 @@ function TestRun({ data, spec, onAgain }: { data: AgencyData; spec: TestSpec; on
       <div className="flex flex-col gap-4">
         <PageHeader title="Audio test" back="/test" />
         <Panel>
-          <p className="text-ink">Each question is read aloud and hidden until you answer. Turn your volume up.</p>
+          <p className="text-ink">Each question is read aloud and hidden until you answer. It uses the sound from Settings. Turn your volume up.</p>
         </Panel>
         <Button
+          disabled={audioPreparing}
           onClick={() => {
             // Speech and Web Audio must be unlocked inside a tap on iOS.
             unlockSpeech();
             unlockAudio();
-            setAudioReady(true);
+            if (data.settings.sound !== 'radio') {
+              setAudioReady(true);
+              return;
+            }
+            setAudioPreparing(true);
+            void prepareRadio().then(
+              () => setAudioReady(true),
+              () => setAudioReady(true),
+            );
           }}
         >
-          Start, {queue.length} questions
+          {audioPreparing ? 'Getting the radio voice ready…' : `Start, ${queue.length} questions`}
         </Button>
       </div>
     );
@@ -489,7 +516,7 @@ function TestRun({ data, spec, onAgain }: { data: AgencyData; spec: TestSpec; on
           initialQueue={queue}
           mode="test"
           forceFormat={spec.type === 'choice' || spec.type === 'audio' ? 'choice' : spec.type === 'typed' ? 'typed' : undefined}
-          audio={spec.type === 'audio' ? { channel: 'clear', rate: 1 } : undefined}
+          audio={spec.type === 'audio' ? { channel: data.settings.sound, rate: 1 } : undefined}
           requeueLearning={false}
           recordUnlearned={false}
           onFinish={finish}

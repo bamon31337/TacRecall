@@ -1,5 +1,6 @@
 import type { Direction, Item } from '../data/types';
-import type { Speaker } from '../state/settings';
+import type { Sound, Speaker } from '../state/settings';
+import { unlockAudio } from './radio';
 
 const SPOKEN_REPLACEMENTS: [RegExp, string][] = [
   [/\//g, ' or '],
@@ -29,6 +30,11 @@ export function speakableNumber(number: string): string {
 
 export function promptSpeech(item: Item, direction: Direction, kindLabel: string): string {
   return direction === 'forward' ? `${kindLabel} ${speakableNumber(item.number)}` : speakableMeaning(item.meaning);
+}
+
+/** Number and meaning together, for a card where both are already on screen. */
+export function itemSpeech(item: Item, kindLabel: string): string {
+  return `${kindLabel} ${speakableNumber(item.number)}. ${speakableMeaning(item.meaning)}`;
 }
 
 export function speechSupported(): boolean {
@@ -77,6 +83,20 @@ function whenVoices(): Promise<void> {
 export function spokenRate(setting: number): number {
   if (setting > 1) return 1 + (setting - 1) * 2.25;
   return setting;
+}
+
+/**
+ * Speaks with the sound chosen in Settings. Call from a tap so iOS will allow playback.
+ * Returns which sound actually played. Radio falls back to clear if the voice does not load.
+ */
+export async function playSound(text: string, opts: { sound: Sound; rate: number; speaker: Speaker }): Promise<'clear' | 'radio'> {
+  unlockSpeech();
+  if (opts.sound === 'radio') {
+    unlockAudio();
+    return speakRadio(text, opts.rate, opts.speaker);
+  }
+  await speak(text, opts.rate, opts.speaker);
+  return 'clear';
 }
 
 /** Speaks with the phone's own voice. Resolves when finished, or immediately if speech is unavailable. */

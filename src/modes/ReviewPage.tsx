@@ -1,14 +1,17 @@
 import { useState } from 'react';
-import { Link } from 'react-router-dom';
+import { Link, useSearchParams } from 'react-router-dom';
 import { cardId, DIRECTIONS } from '../data/types';
 import { dueCards, interleave, introducedItemIds, itemsIntroducedToday, nextChunk } from '../srs/queue';
 import { LEARN_AHEAD_MS } from '../srs/scheduler';
 import { reviewForecast, weakCards } from '../srs/stats';
-import { useAgencyData, type AgencyData } from '../state/hooks';
+import { useAgencyData, useClockTick, type AgencyData } from '../state/hooks';
 import { lastExam } from '../state/settings';
 import { Button, formatWhen, LinkButton, Loading, PageHeader, Panel, Section } from '../ui/components';
 import { QuizRunner, type SessionSummary } from './QuizRunner';
 import { SessionDone } from './SessionDone';
+
+/** Questions in one review sitting when a lot is due, for example after a few days off. */
+const REVIEW_BATCH = 20;
 
 export function ReviewPage() {
   const data = useAgencyData();
@@ -17,6 +20,7 @@ export function ReviewPage() {
 }
 
 function ReviewHub({ data }: { data: AgencyData }) {
+  useClockTick();
   const { deck, cardList, reviews } = data;
   const now = new Date();
   const forecast = reviewForecast(cardList, now);
@@ -52,13 +56,22 @@ function ReviewHub({ data }: { data: AgencyData }) {
               <p className="text-sm text-muted">
                 Every item is two questions, one each way (number to meaning, meaning to number), so this counts questions, not items.
                 {forecast.laterToday > 0 &&
-                  ` ${forecast.laterToday} more come back later today: items you learned or missed today return after a short gap. That's the schedule working, not you falling behind.`}
+                  ` ${forecast.laterToday}${forecast.readyNow > 0 ? ' more' : ''} ${forecast.laterToday === 1 ? 'comes' : 'come'} back later today: items you learned or missed today return after a short gap. That's the schedule working, not you falling behind.`}
               </p>
-              {forecast.readyNow > 0 ? (
+              {forecast.readyNow > REVIEW_BATCH ? (
+                <div className="flex flex-col gap-2">
+                  <LinkButton to={`/review/session?limit=${REVIEW_BATCH}`}>Do {REVIEW_BATCH} now</LinkButton>
+                  <LinkButton to="/review/session" variant="secondary">
+                    All {forecast.readyNow}
+                  </LinkButton>
+                  <p className="text-xs text-muted">The {REVIEW_BATCH} most overdue go first. Short sittings through the day work as well as one long one.</p>
+                </div>
+              ) : forecast.readyNow > 0 ? (
                 <LinkButton to="/review/session">Start review</LinkButton>
               ) : (
                 <p className="text-sm text-ink">
-                  All caught up.{forecast.nextAt && ` Next one ${formatWhen(forecast.nextAt, now)}.`}
+                  {forecast.laterToday > 0 ? 'Nothing is due this minute.' : 'All caught up.'}
+                  {forecast.nextAt && ` Next one ${formatWhen(forecast.nextAt, now)}.`}
                   {weak > 0 ? (
                     <>
                       {' '}
@@ -127,23 +140,28 @@ const SESSION_COPY: Record<SessionKind, { title: string; done: string; empty: st
 
 export function ReviewSessionPage({ kind = 'due' }: { kind?: SessionKind }) {
   const data = useAgencyData();
+  const [params] = useSearchParams();
   const [round, setRound] = useState(0);
+  const n = Number(params.get('limit'));
+  const limit = kind === 'due' && Number.isFinite(n) && n > 0 ? Math.floor(n) : undefined;
   if (!data) return <Loading />;
-  return <ReviewSession key={`${kind}-${round}`} data={data} kind={kind} onAgain={() => setRound((r) => r + 1)} />;
+  return <ReviewSession key={`${kind}-${limit}-${round}`} data={data} kind={kind} limit={limit} onAgain={() => setRound((r) => r + 1)} />;
 }
 
-function sessionQueue(data: AgencyData, kind: SessionKind): string[] {
+function sessionQueue(data: AgencyData, kind: SessionKind, limit?: number): string[] {
   const now = new Date();
   if (kind === 'weak') return interleave(weakCards(data.cardList, data.reviews, now).map((w) => w.card.id));
   if (kind === 'misses') {
     const ids = lastExam(data.settings, data.deck.agencyId)?.missedItemIds ?? [];
     return interleave(ids.filter((id) => data.deck.itemsById.has(id)).flatMap((id) => DIRECTIONS.map((d) => cardId(id, d))));
   }
-  return interleave(dueCards(data.cardList, now, LEARN_AHEAD_MS).map((c) => c.id));
+  // Most overdue first, so a short batch takes the cards closest to being forgotten.
+  const due = dueCards(data.cardList, now, LEARN_AHEAD_MS);
+  return interleave((limit ? due.slice(0, limit) : due).map((c) => c.id));
 }
 
-function ReviewSession({ data, kind, onAgain }: { data: AgencyData; kind: SessionKind; onAgain: () => void }) {
-  const [queue] = useState(() => sessionQueue(data, kind));
+function ReviewSession({ data, kind, limit, onAgain }: { data: AgencyData; kind: SessionKind; limit?: number; onAgain: () => void }) {
+  const [queue] = useState(() => sessionQueue(data, kind, limit));
   const [summary, setSummary] = useState<SessionSummary | null>(null);
   const copy = SESSION_COPY[kind];
 
@@ -152,6 +170,7 @@ function ReviewSession({ data, kind, onAgain }: { data: AgencyData; kind: Sessio
     itemsIntroducedToday(data.cardList, new Date()) < data.settings.newItemsPerDay;
 
   if (summary) {
+    const stillReady = dueCards(data.cardList, new Date(), LEARN_AHEAD_MS).length;
     return (
       <div className="flex flex-col gap-4">
         <PageHeader title={copy.title} />
@@ -161,7 +180,16 @@ function ReviewSession({ data, kind, onAgain }: { data: AgencyData; kind: Sessio
           title={copy.done}
           note={summary.missedItemIds.length ? 'Missed items will come back sooner.' : undefined}
         >
-          {kind === 'due' && canLearnMore && <LinkButton to="/learn/new">Learn a new set</LinkButton>}
+          {kind === 'due' && stillReady > 0 && (
+            <Button onClick={onAgain}>
+              {limit ? `Do ${Math.min(limit, stillReady)} more` : `Review ${stillReady} more`} ({stillReady} ready)
+            </Button>
+          )}
+          {kind === 'due' && canLearnMore && (
+            <LinkButton to="/learn/new" variant={stillReady > 0 ? 'secondary' : 'primary'}>
+              Learn a new set
+            </LinkButton>
+          )}
           {kind !== 'due' && (
             <Button variant="secondary" onClick={onAgain}>
               {kind === 'weak' ? 'Practice weak spots again' : 'Go through them again'}
@@ -202,7 +230,13 @@ function ReviewSession({ data, kind, onAgain }: { data: AgencyData; kind: Sessio
   return (
     <div className="flex flex-col gap-4">
       <PageHeader title={copy.title} back={copy.back} />
-      <QuizRunner data={data} initialQueue={queue} mode={kind === 'due' ? 'review' : 'weak'} onFinish={setSummary} />
+      <QuizRunner
+        data={data}
+        initialQueue={queue}
+        mode={kind === 'due' ? 'review' : 'weak'}
+        recordUnlearned={kind !== 'misses'}
+        onFinish={setSummary}
+      />
     </div>
   );
 }

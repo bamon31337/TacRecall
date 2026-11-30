@@ -1,5 +1,5 @@
 import type { ComponentProps, ReactNode } from 'react';
-import { Link } from 'react-router-dom';
+import { Link, useLocation, useNavigate } from 'react-router-dom';
 import type { AgencyConfig, Deck, Item } from '../data/types';
 import { MASTERY_COPY, MASTERY_LEVELS, solidCount, type MasteryCounts, type MasteryLevel } from '../srs/stats';
 import { ChevronLeftIcon } from './icons';
@@ -158,7 +158,7 @@ export function MasteryDot({ level, showLabel = false }: { level: MasteryLevel; 
 /** Uncolored label with a mastery dot, for filters (the selected state colors the text). */
 export function MasteryOption({ level }: { level: MasteryLevel }) {
   return (
-    <span className="inline-flex items-center justify-center gap-1.5">
+    <span className="inline-flex items-center justify-center gap-1">
       <span className={`inline-block h-2 w-2 shrink-0 rounded-full ${MASTERY_MARK[level]}`} />
       {MASTERY_COPY[level].label}
     </span>
@@ -238,15 +238,24 @@ export function masterySummary(counts: MasteryCounts, total: number): string {
 export const SOLID_EXPLAINER =
   'Remembered both ways means Familiar or Strong: you got the number and the meaning right after a gap of days, not just in the sitting you first learned it.';
 
-export function PageHeader({ title, back, right }: { title: string; back?: string; right?: ReactNode }) {
+/** `historyBack`: return to wherever the learner came from, falling back to `back` when the page was opened directly. */
+export function PageHeader({ title, back, right, historyBack = false }: { title: string; back?: string; right?: ReactNode; historyBack?: boolean }) {
+  const navigate = useNavigate();
+  const location = useLocation();
+  const cls = '-ml-2 p-1.5 text-muted hover:text-ink';
   return (
     <header className="mb-2 flex items-center justify-between gap-2">
       <div className="flex items-center gap-1">
-        {back && (
-          <Link to={back} className="-ml-2 p-1.5 text-muted hover:text-ink" aria-label="Back">
-            <ChevronLeftIcon size={22} />
-          </Link>
-        )}
+        {back &&
+          (historyBack && location.key !== 'default' ? (
+            <button type="button" onClick={() => navigate(-1)} className={cls} aria-label="Back">
+              <ChevronLeftIcon size={22} />
+            </button>
+          ) : (
+            <Link to={back} className={cls} aria-label="Back">
+              <ChevronLeftIcon size={22} />
+            </Link>
+          ))}
         <h1 className="text-[22px] font-bold tracking-tight text-ink">{title}</h1>
       </div>
       {right}
@@ -260,15 +269,21 @@ export function Segmented<T extends string | number>({
   options,
   onChange,
   cols,
+  compact = false,
+  disabled = false,
 }: {
   value: T;
   options: { value: T; label: ReactNode; sub?: string }[];
   onChange: (v: T) => void;
   cols?: number;
+  /** Tighter padding and smaller text, for five or more options at phone width. */
+  compact?: boolean;
+  disabled?: boolean;
 }) {
   return (
     <div
-      className="grid gap-px overflow-hidden rounded-md border border-line bg-line"
+      className={`grid gap-px overflow-hidden rounded-md border border-line bg-line ${disabled ? 'opacity-40' : ''}`}
+      aria-disabled={disabled || undefined}
       style={{ gridTemplateColumns: `repeat(${cols ?? options.length}, minmax(0, 1fr))` }}
       role="radiogroup"
     >
@@ -280,8 +295,9 @@ export function Segmented<T extends string | number>({
             type="button"
             role="radio"
             aria-checked={on}
+            disabled={disabled}
             onClick={() => onChange(o.value)}
-            className={`px-2 py-2.5 text-sm ${on ? 'bg-ink font-semibold text-paper' : 'bg-surface text-ink hover:bg-sunken'}`}
+            className={`${compact ? 'px-0.5 py-2.5 text-xs' : 'px-2 py-2.5 text-sm'} ${on ? 'bg-ink font-semibold text-paper' : 'bg-surface text-ink hover:bg-sunken'}`}
           >
             <span className="block">{o.label}</span>
             {o.sub && <span className={`block text-[11px] ${on ? 'opacity-75' : 'text-muted'}`}>{o.sub}</span>}
@@ -321,6 +337,14 @@ export function pct(v: number): string {
 
 export function formatDate(d: Date): string {
   return d.toLocaleDateString(undefined, { weekday: 'short', month: 'short', day: 'numeric' });
+}
+
+/** Scrolls a control up until it sits fully inside the scrolling column, above the tab bar. */
+export function reveal(el: HTMLElement | null) {
+  const scroller = el?.closest('main');
+  if (!el || !(scroller instanceof HTMLElement)) return;
+  const overflow = el.getBoundingClientRect().bottom - scroller.getBoundingClientRect().bottom + 16;
+  if (overflow > 0) scroller.scrollTop += overflow;
 }
 
 /** "3:40 PM" today, otherwise the date. */

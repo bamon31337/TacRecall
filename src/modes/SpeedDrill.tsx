@@ -26,6 +26,11 @@ export function SpeedDrill() {
   return <SpeedInner data={data} />;
 }
 
+interface RoundEnd {
+  reason: 'time' | 'strikes' | 'done';
+  missed: string[];
+}
+
 interface Run {
   categoryIds: string[];
   key: string;
@@ -48,7 +53,7 @@ function SpeedInner({ data }: { data: AgencyData }) {
   const [selected, setSelected] = useState<string>('all');
   const [profile, setProfile] = useState<ProfileId>('recruit');
   const [run, setRun] = useState<Run | null>(null);
-  const [result, setResult] = useState<{ score: number; best: number; isBest: boolean } | null>(null);
+  const [result, setResult] = useState<({ score: number; best: number; isBest: boolean } & RoundEnd) | null>(null);
 
   const startedItems = deck.items.filter((i) => introduced.has(i.id) && (selected === 'all' || i.categoryId === selected));
   const warn = startedItems.length > 0 && !selectionReady(deck, cards, now, selected, introduced);
@@ -67,11 +72,11 @@ function SpeedInner({ data }: { data: AgencyData }) {
       <SpeedRound
         data={data}
         run={run}
-        onDone={async (score) => {
+        onDone={async (score, end) => {
           const bests = (await loadSettings()).speedBests;
           const prev = bests[run.key] ?? 0;
           if (score > prev) await updateSettings({ speedBests: { ...bests, [run.key]: score } });
-          setResult({ score, best: Math.max(prev, score), isBest: score > prev && score > 0 });
+          setResult({ score, best: Math.max(prev, score), isBest: score > prev && score > 0, ...end });
           setRun(null);
         }}
       />
@@ -82,12 +87,39 @@ function SpeedInner({ data }: { data: AgencyData }) {
     <div className="flex flex-col gap-4">
       <PageHeader title="Speed drill" back="/test" />
       {result && (
-        <Panel>
-          <p className="label">{result.isBest ? 'New personal best' : 'Round over'}</p>
-          <p className="mt-1 flex items-baseline gap-3">
-            <span className="font-mono text-5xl font-semibold text-ink">{result.score}</span>
-            <span className="text-muted">correct{result.isBest ? '' : `, best ${result.best}`}</span>
-          </p>
+        <Panel className="flex flex-col gap-3">
+          <div>
+            <p className="label">{result.isBest ? 'New personal best' : 'Round over'}</p>
+            <p className="mt-1 flex items-baseline gap-3">
+              <span className="font-mono text-5xl font-semibold text-ink">{result.score}</span>
+              <span className="text-muted">correct{result.isBest ? '' : `, best ${result.best}`}</span>
+            </p>
+            <p className="mt-1 text-sm text-muted">
+              {result.reason === 'strikes'
+                ? `Ended on ${MAX_STRIKES} strikes.`
+                : result.reason === 'time'
+                  ? 'Time ran out.'
+                  : 'You went through every question in the round.'}
+            </p>
+          </div>
+          {result.missed.length > 0 && (
+            <div>
+              <p className="label mb-1">Missed or too slow</p>
+              <ul className="divide-y divide-line text-sm">
+                {result.missed.map((id) => {
+                  const item = deck.itemsById.get(id)!;
+                  return (
+                    <li key={id} className="flex gap-3 py-1.5">
+                      <span className="w-24 shrink-0 font-mono font-semibold text-ink">
+                        {data.agency.kindLabels[item.kind].singular} {item.number}
+                      </span>
+                      <span className="text-muted">{item.meaning}</span>
+                    </li>
+                  );
+                })}
+              </ul>
+            </div>
+          )}
         </Panel>
       )}
 
@@ -96,7 +128,7 @@ function SpeedInner({ data }: { data: AgencyData }) {
           <span className="label mb-1.5 block">Category</span>
           <select value={selected} onChange={(e) => setSelected(e.target.value)} className={inputCls}>
             <option value="all">All started</option>
-            {deck.categories.map((c) => (
+            {deck.categories.filter((c) => deck.items.some((i) => i.categoryId === c.id && introduced.has(i.id))).map((c) => (
               <option key={c.id} value={c.id}>
                 {c.name}
               </option>
@@ -133,7 +165,11 @@ function SpeedInner({ data }: { data: AgencyData }) {
         </Button>
       </Panel>
 
-      <Section title="How solid" right="both ways · chance">
+      <Section title="How solid">
+        <p className="mb-3 text-xs text-muted">
+          Per category: items remembered both ways, out of the total, then the chance you&apos;d get one right if asked now. Speed is
+          most useful once the bar is green.
+        </p>
         <ul className="flex flex-col gap-3">
           {deck.categories.map((c) => {
             const items = deck.items.filter((i) => i.categoryId === c.id);
@@ -161,11 +197,12 @@ function SpeedInner({ data }: { data: AgencyData }) {
   );
 }
 
-function SpeedRound({ data, run, onDone }: { data: AgencyData; run: Run; onDone: (score: number) => void }) {
+function SpeedRound({ data, run, onDone }: { data: AgencyData; run: Run; onDone: (score: number, end: RoundEnd) => void }) {
   const profile = PROFILES.find((p) => p.id === run.profile)!;
   const [left, setLeft] = useState(ROUND_MS);
   const [score, setScore] = useState(0);
   const [strikes, setStrikes] = useState(0);
+  const missedRef = useRef<string[]>([]);
   const [countdown, setCountdown] = useState(3);
   const finished = countdown <= 0 && (left <= 0 || strikes >= MAX_STRIKES);
   const stopped = countdown > 0 || finished;
@@ -189,7 +226,8 @@ function SpeedRound({ data, run, onDone }: { data: AgencyData; run: Run; onDone:
 
   useEffect(() => {
     if (!finished) return;
-    const t = setTimeout(() => onDoneRef.current(scoreRef.current), 1200);
+    const reason = strikes >= MAX_STRIKES ? 'strikes' : 'time';
+    const t = setTimeout(() => onDoneRef.current(scoreRef.current, { reason, missed: missedRef.current }), 1200);
     return () => clearTimeout(t);
   }, [finished]);
 
@@ -226,8 +264,14 @@ function SpeedRound({ data, run, onDone }: { data: AgencyData; run: Run; onDone:
           questionTimeMs={profile.perQuestionMs}
           recordUnlearned={false}
           stopped={stopped}
-          onAnswer={(e) => (e.correct ? setScore((s) => s + 1) : setStrikes((s) => s + 1))}
-          onFinish={() => onDoneRef.current(scoreRef.current)}
+          onAnswer={(e) => {
+            if (e.correct) setScore((s) => s + 1);
+            else {
+              setStrikes((s) => s + 1);
+              if (!missedRef.current.includes(e.itemId)) missedRef.current.push(e.itemId);
+            }
+          }}
+          onFinish={() => onDoneRef.current(scoreRef.current, { reason: 'done', missed: missedRef.current })}
         />
       )}
     </div>

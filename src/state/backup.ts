@@ -39,6 +39,9 @@ export function parseBackup(text: string): BackupFile {
   if (b?.app !== 'tacrecall' || b.version !== 1 || !Array.isArray(b.cards) || !Array.isArray(b.reviews)) {
     throw new Error('That file is not a TacRecall backup.');
   }
+  if (b.cards.some((c) => typeof c?.id !== 'string' || typeof c.fsrs !== 'object' || !c.fsrs)) {
+    throw new Error('That backup is damaged: a card is missing its review history.');
+  }
   return {
     app: 'tacrecall',
     version: 1,
@@ -72,16 +75,19 @@ export async function deleteAllData(database: TacRecallDB = db): Promise<void> {
 }
 
 /** Saves the backup via the share sheet where available (iOS), otherwise as a download. */
-export async function saveBackupFile(backup: BackupFile): Promise<void> {
-  const name = `tacrecall-backup-${backup.exportedAt.slice(0, 10)}.json`;
+/** Resolves false if the learner closed the share sheet without saving. */
+export async function saveBackupFile(backup: BackupFile): Promise<boolean> {
+  const d = new Date(backup.exportedAt);
+  const day = `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
+  const name = `tacrecall-backup-${day}.json`;
   const blob = new Blob([JSON.stringify(backup)], { type: 'application/json' });
   const file = new File([blob], name, { type: 'application/json' });
   if (navigator.canShare?.({ files: [file] })) {
     try {
       await navigator.share({ files: [file], title: 'TacRecall backup' });
-      return;
+      return true;
     } catch (e) {
-      if ((e as Error).name === 'AbortError') return;
+      if ((e as Error).name === 'AbortError') return false;
     }
   }
   const url = URL.createObjectURL(blob);
@@ -90,4 +96,5 @@ export async function saveBackupFile(backup: BackupFile): Promise<void> {
   a.download = name;
   a.click();
   setTimeout(() => URL.revokeObjectURL(url), 1000);
+  return true;
 }

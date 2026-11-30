@@ -1,5 +1,5 @@
 import raw from './signals_codes.json';
-import { buildDeckFromSources, type DeckOverrides } from '../../data/buildDeck';
+import { buildDeckFromSources, itemId, type DeckOverrides } from '../../data/buildDeck';
 import type { AgencyConfig, Category } from '../../data/types';
 
 const AGENCY_ID = 'bssa';
@@ -116,6 +116,10 @@ const overrides: DeckOverrides = {
         'Code 28 is Fire. 28A Vehicle fire, 28B Structure fire, 28C Person possibly inside, 28D Explosion.',
         '"A" is often the "in progress" or closely related version: 12 Burglary, 12A Burglary in progress.',
         'Learn the base first, then attach the variants to it.',
+      ],
+      relatedItemIds: [
+        ...Object.keys(raw.signals).filter((n) => /[A-Z]$/i.test(n)).map((n) => itemId(AGENCY_ID, 'signal', n)),
+        ...Object.keys(raw.codes).filter((n) => /[A-Z]$/i.test(n)).map((n) => itemId(AGENCY_ID, 'code', n)),
       ],
     },
     {

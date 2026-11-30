@@ -3,11 +3,13 @@ import { Link } from 'react-router-dom';
 import { introducedItemIds, itemsIntroducedToday, nextChunk } from '../srs/queue';
 import { daysUntil, parseExamDate } from '../srs/scheduler';
 import { categoryStats, masteryBreakdown, overallRecall, reviewForecast, reviewsToday, solidCount, studyStreak } from '../srs/stats';
-import { useAgencyData } from '../state/hooks';
+import { useAgencyData, useClockTick } from '../state/hooks';
 import { updateSettings } from '../state/settings';
 import { isIos, isStandalone } from '../state/storage';
 import {
+  Button,
   formatDate,
+  LinkButton,
   formatWhen,
   Loading,
   MasteryLegend,
@@ -23,6 +25,7 @@ import { BookIcon, ChevronRightIcon, GearIcon, RepeatIcon } from '../ui/icons';
 
 export function Dashboard() {
   const data = useAgencyData();
+  useClockTick();
   if (!data) return <Loading />;
   const { deck, agency, settings, cardList, cards, reviews } = data;
 
@@ -79,6 +82,23 @@ export function Dashboard() {
         </Panel>
       )}
 
+      {exam && examDays !== null && examDays < 0 && (
+        <Panel className="border-l-4 border-l-accent">
+          <p className="font-semibold text-ink">Your exam date ({formatDate(exam)}) has passed.</p>
+          <p className="mt-1 text-sm text-muted">
+            Set a new date if there&apos;s another test, or clear it and keep reviewing at the normal pace.
+          </p>
+          <div className="mt-3 grid grid-cols-2 gap-2">
+            <LinkButton to="/settings" variant="secondary">
+              Set a new date
+            </LinkButton>
+            <Button variant="secondary" onClick={() => void updateSettings({ examDate: null })}>
+              Clear it
+            </Button>
+          </div>
+        </Panel>
+      )}
+
       {!exam && (
         <Link to="/settings" className="flex items-center justify-between rounded-md border border-dashed border-line px-4 py-3 text-sm text-muted">
           Set your exam date so reviews are timed for it.
@@ -88,7 +108,13 @@ export function Dashboard() {
 
       <Section title="Today">
         <p className="mb-2 text-sm text-muted">
-          Do reviews first — those are the ones about to fade. Then meet new items, up to today&apos;s goal of {goal}.
+          {forecast.readyNow > 0
+            ? `Do reviews first — those are the ones about to fade. Then meet new items, up to today's goal of ${goal}.`
+            : !cardList.length
+              ? `Start with Learn. Today's goal is ${goal} new items. Reviews begin after the first set.`
+              : forecast.laterToday
+                ? `Nothing is due this minute. ${forecast.laterToday} ${forecast.laterToday === 1 ? 'comes' : 'come'} back later today. New items are up to today's goal of ${goal}.`
+                : `You're caught up on reviews. New items, up to today's goal of ${goal}, are next.`}
         </p>
         <div className="flex flex-col gap-2">
           <StudyCard
@@ -97,8 +123,8 @@ export function Dashboard() {
             title="Review"
             what="Bring back what you've already started"
             primary={forecast.readyNow > 0}
-            stat={cardList.length ? `${forecast.readyNow}` : undefined}
-            statLabel={forecast.readyNow === 1 ? 'waiting now' : 'waiting now'}
+            stat={forecast.readyNow > 0 ? `${forecast.readyNow}` : undefined}
+            statLabel="waiting now"
             detail={
               !cardList.length
                 ? 'Nothing yet. Items arrive here after you learn them.'
@@ -106,9 +132,11 @@ export function Dashboard() {
                   ? forecast.laterToday
                     ? `${forecast.laterToday} more come back later today — that's the schedule, not you falling behind.`
                     : 'Each number is one direction (number→meaning or meaning→number), so one item is two questions.'
-                  : forecast.nextAt
-                    ? `All caught up. Next one ${formatWhen(forecast.nextAt, now)}.`
-                    : 'All caught up.'
+                  : forecast.laterToday && forecast.nextAt
+                    ? `${forecast.laterToday} ${forecast.laterToday === 1 ? 'comes' : 'come'} back later today. Next one ${formatWhen(forecast.nextAt, now)}.`
+                    : forecast.nextAt
+                      ? `All caught up. Next one ${formatWhen(forecast.nextAt, now)}.`
+                      : 'All caught up.'
             }
           />
           <StudyCard
@@ -208,25 +236,27 @@ function StudyCard({
   return (
     <Link
       to={to}
-      className={`relative flex items-center gap-3 rounded-md border bg-surface p-4 text-ink transition active:translate-y-px ${
+      className={`relative flex items-start gap-3 rounded-md border bg-surface p-4 text-ink transition active:translate-y-px ${
         primary ? 'border-accent before:absolute before:inset-y-0 before:left-0 before:w-1 before:rounded-l-md before:bg-accent' : 'border-line hover:border-muted'
       }`}
     >
-      <span className={primary ? 'text-accent' : 'text-muted'}>{icon}</span>
+      <span className={`mt-0.5 ${primary ? 'text-accent' : 'text-muted'}`}>{icon}</span>
       <span className="min-w-0 flex-1">
-        <span className="flex items-baseline gap-2">
-          <span className="text-lg leading-tight font-bold">{title}</span>
-          {primary && <span className="text-[10px] font-semibold tracking-[0.12em] text-accent uppercase">Up next</span>}
+        <span className="flex items-baseline justify-between gap-3">
+          <span className="flex min-w-0 items-baseline gap-2">
+            <span className="text-lg leading-tight font-bold">{title}</span>
+            {primary && <span className="text-[10px] font-semibold tracking-[0.12em] text-accent uppercase">Up next</span>}
+          </span>
+          {stat !== undefined && (
+            <span className="shrink-0 text-right">
+              <span className="block font-mono text-2xl leading-none font-semibold">{stat}</span>
+              <span className="mt-1 block text-[11px] leading-tight text-muted">{statLabel}</span>
+            </span>
+          )}
         </span>
-        <span className="block text-sm text-muted">{what}</span>
+        <span className="mt-1 block text-sm text-muted">{what}</span>
         {detail && <span className="mt-1 block text-xs text-muted">{detail}</span>}
       </span>
-      {stat !== undefined && (
-        <span className="w-20 shrink-0 text-right">
-          <span className="block font-mono text-2xl leading-none font-semibold">{stat}</span>
-          <span className="mt-1 block text-[11px] leading-tight text-muted">{statLabel}</span>
-        </span>
-      )}
     </Link>
   );
 }

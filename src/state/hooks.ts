@@ -1,10 +1,34 @@
 import { useLiveQuery } from 'dexie-react-hooks';
-import { useMemo } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import { getAgency, getDeck } from '../agencies/registry';
 import type { AgencyConfig, Deck } from '../data/types';
 import type { CardRecord, ReviewRecord } from '../srs/types';
 import { db } from './db';
 import { DEFAULT_SETTINGS, loadSettings, type Settings } from './settings';
+
+/**
+ * Re-renders every minute and whenever the app returns to the foreground, so screens that read
+ * `new Date()` while rendering don't keep showing the due counts from hours ago.
+ */
+export function useClockTick(intervalMs = 60_000): void {
+  const [, setTick] = useState(0);
+  useEffect(() => {
+    const tick = () => setTick((n) => n + 1);
+    const onVisible = () => {
+      if (document.visibilityState === 'visible') tick();
+    };
+    const timer = window.setInterval(tick, intervalMs);
+    document.addEventListener('visibilitychange', onVisible);
+    window.addEventListener('focus', tick);
+    window.addEventListener('pageshow', tick);
+    return () => {
+      window.clearInterval(timer);
+      document.removeEventListener('visibilitychange', onVisible);
+      window.removeEventListener('focus', tick);
+      window.removeEventListener('pageshow', tick);
+    };
+  }, [intervalMs]);
+}
 
 export function useSettings(): Settings | undefined {
   return useLiveQuery(() => loadSettings(), []);

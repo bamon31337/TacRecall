@@ -1,12 +1,24 @@
 import { useEffect, useRef, useState } from 'react';
 import { useSearchParams } from 'react-router-dom';
+import { unlockAudio } from '../audio/radio';
+import { playSound, prepareRadio, promptSpeech, stopSpeaking, unlockSpeech } from '../audio/speech';
 import { hasCrossKindTwin } from '../data/types';
-import { buildExam, examScore, gradeExamAnswer, type ExamAnswer, type ExamDirection, type ExamQuestion } from '../srs/exam';
+import {
+  buildExam,
+  examScore,
+  gradeExamAnswer,
+  restoreExam,
+  saveableExam,
+  type ExamAnswer,
+  type ExamDirection,
+  type ExamQuestion,
+} from '../srs/exam';
 import { ratingFor } from '../srs/scheduler';
 import { useAgencyData, type AgencyData } from '../state/hooks';
 import { recordAnswer } from '../state/progress';
-import { addTestResult, lastExam, updateTestResult } from '../state/settings';
+import { addTestResult, lastExam, updateSettings, updateTestResult } from '../state/settings';
 import { Button, formatWhen, inputCls, KindBadge, LinkButton, Loading, PageHeader, Panel, pct, ProgressBar, Section, Segmented } from '../ui/components';
+import { HearButton } from '../ui/HearButton';
 import { CategoryBreakdown } from './SessionDone';
 
 interface Finished {
@@ -20,9 +32,10 @@ export function ExamPage() {
   const [params] = useSearchParams();
   const back = params.get('from') === 'home' ? '/' : '/test';
   const [direction, setDirection] = useState<ExamDirection>('forward');
-  const [questions, setQuestions] = useState<ExamQuestion[] | null>(null);
+  const [run, setRun] = useState<{ questions: ExamQuestion[]; answers: ExamAnswer[]; startedAt: string } | null>(null);
   const [finished, setFinished] = useState<Finished | null>(null);
   if (!data) return <Loading />;
+  const questions = run?.questions ?? null;
 
   if (finished) {
     return (
@@ -32,18 +45,25 @@ export function ExamPage() {
         back={back}
         onAgain={() => {
           setFinished(null);
-          setQuestions(null);
+          setRun(null);
         }}
       />
     );
   }
 
-  if (questions) {
+  if (run && questions) {
     return (
       <ExamRun
         data={data}
         questions={questions}
-        onCancel={() => setQuestions(null)}
+        initialAnswers={run.answers}
+        onProgress={(answers) =>
+          updateSettings({ examInProgress: { agencyId: data.deck.agencyId, startedAt: run.startedAt, ...saveableExam(questions, answers) } })
+        }
+        onCancel={() => {
+          void updateSettings({ examInProgress: null });
+          setRun(null);
+        }}
         onFinish={async (answers) => {
           const at = new Date().toISOString();
           const { correct } = examScore(answers);
@@ -57,6 +77,7 @@ export function ExamPage() {
             kind: 'exam',
             missedItemIds: answers.filter((a) => a.outcome === 'wrong').map((a) => a.item.id),
           });
+          await updateSettings({ examInProgress: null });
           setFinished({ answers, questionCount: questions.length, at });
         }}
       />
@@ -65,9 +86,27 @@ export function ExamPage() {
 
   const { deck, settings } = data;
   const last = lastExam(settings, deck.agencyId);
+  const saved = settings.examInProgress?.agencyId === deck.agencyId ? settings.examInProgress : null;
+  const resumable = saved ? restoreExam(deck, saved) : null;
+  const begin = (next: NonNullable<typeof run>) => {
+    unlockSpeech();
+    unlockAudio();
+    const go = () => setRun(next);
+    if (settings.speakPrompts && settings.sound === 'radio') void prepareRadio().then(go, go);
+    else go();
+  };
   return (
     <div className="flex flex-col gap-5">
       <PageHeader title="Final exam" back={back} />
+      {saved && resumable && (
+        <Panel className="flex flex-col gap-3 border-l-4 border-l-accent">
+          <p className="font-semibold text-ink">
+            You have an exam in progress: {resumable.answers.length} of {resumable.questions.length} answered.
+          </p>
+          <Button onClick={() => begin({ ...resumable, startedAt: saved.startedAt })}>Resume</Button>
+          <p className="text-xs text-muted">Starting a new exam below throws this one away.</p>
+        </Panel>
+      )}
       <Panel className="flex flex-col gap-3">
         <p className="text-[15px] text-ink">
           All {deck.items.length} signals and codes, once each, in random order. Type each answer. You find out how you did at the end, like the
@@ -99,7 +138,15 @@ export function ExamPage() {
           {last.total}), {formatWhen(new Date(last.at))}.
         </p>
       )}
-      <Button onClick={() => setQuestions(buildExam(deck, direction))}>Start, {deck.items.length} questions</Button>
+      <Button
+        variant={resumable ? 'secondary' : 'primary'}
+        onClick={() => {
+          if (saved) void updateSettings({ examInProgress: null });
+          begin({ questions: buildExam(deck, direction), answers: [], startedAt: new Date().toISOString() });
+        }}
+      >
+        {resumable ? 'Start a new exam' : `Start, ${deck.items.length} questions`}
+      </Button>
     </div>
   );
 }
@@ -107,19 +154,23 @@ export function ExamPage() {
 function ExamRun({
   data,
   questions,
+  initialAnswers,
+  onProgress,
   onCancel,
   onFinish,
 }: {
   data: AgencyData;
   questions: ExamQuestion[];
+  initialAnswers: ExamAnswer[];
+  onProgress: (answers: ExamAnswer[]) => Promise<void>;
   onCancel: () => void;
   onFinish: (answers: ExamAnswer[]) => Promise<void>;
 }) {
   const { deck, agency } = data;
-  const [idx, setIdx] = useState(0);
+  const [idx, setIdx] = useState(initialAnswers.length);
   const [typed, setTyped] = useState('');
   const [busy, setBusy] = useState(false);
-  const answers = useRef<ExamAnswer[]>([]);
+  const answers = useRef<ExamAnswer[]>([...initialAnswers]);
   const shownAt = useRef(performance.now());
   const inputRef = useRef<HTMLInputElement>(null);
   const q = questions[idx];
@@ -128,6 +179,16 @@ function ExamRun({
     shownAt.current = performance.now();
     setTyped('');
     inputRef.current?.focus();
+    if (data.settings.speakPrompts) {
+      const label = data.agency.kindLabels[q.item.kind].singular;
+      void playSound(promptSpeech(q.item, q.direction, label), {
+        sound: data.settings.sound,
+        rate: data.settings.speechRate,
+        speaker: data.settings.speaker,
+      });
+    }
+    return () => stopSpeaking();
+    // Speak only when the question changes, not when a setting changes mid-answer.
   }, [idx]);
 
   const submit = async (given: string) => {
@@ -150,6 +211,7 @@ function ExamRun({
     }
     if (idx + 1 >= questions.length) await onFinish(answers.current);
     else {
+      await onProgress(answers.current);
       setIdx(idx + 1);
       setBusy(false);
     }
@@ -189,6 +251,11 @@ function ExamRun({
             <p className="label">What's the number?</p>
           </div>
         )}
+        <HearButton
+          text={promptSpeech(q.item, q.direction, agency.kindLabels[q.item.kind].singular)}
+          settings={data.settings}
+          className="mt-3 inline-flex items-center gap-1.5 text-sm text-muted hover:text-ink"
+        />
       </div>
       <form
         onSubmit={(e) => {
@@ -244,6 +311,7 @@ function ExamResults({
   const missed = answers.filter((a) => a.outcome === 'wrong');
   const close = answers.filter((a) => a.outcome === 'close');
   const stillMissed = missed.filter((a) => !accepted.has(a.cardId));
+  const [unlearned] = useState(() => answers.filter((a) => !data.cards.has(a.cardId)).length);
 
   const toggle = (id: string) => {
     const next = new Set(accepted);
@@ -272,6 +340,12 @@ function ExamResults({
         {total < questionCount && (
           <p className="mt-3 text-sm text-muted">
             Stopped after {total} of {questionCount}. The score covers only those.
+          </p>
+        )}
+        {unlearned > 0 && (
+          <p className="mt-3 text-sm text-muted">
+            {unlearned} item{unlearned === 1 ? '' : 's'} you hadn&apos;t learned yet {unlearned === 1 ? 'was' : 'were'} scored but not added to
+            your reviews.
           </p>
         )}
       </Panel>
@@ -308,7 +382,9 @@ function ExamResults({
               );
             })}
           </ul>
-          <p className="mt-2 text-xs text-muted">"I was right" changes this score only; the item still comes back a little sooner in Review.</p>
+          <p className="mt-2 text-xs text-muted">
+            "I was right" changes this score only. Items you&apos;ve learned still come back a little sooner in Review.
+          </p>
         </Section>
       )}
 

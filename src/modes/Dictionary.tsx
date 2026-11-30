@@ -1,6 +1,6 @@
 import { useMemo, useState } from 'react';
 import { Link, useParams } from 'react-router-dom';
-import { speak, speakableMeaning, speakableNumber, speechSupported } from '../audio/speech';
+import { itemSpeech } from '../audio/speech';
 import type { ItemKind } from '../data/types';
 import { cardId, DIRECTIONS } from '../data/types';
 import { normalizeNumber, normalizeText } from '../srs/grading';
@@ -21,29 +21,38 @@ import {
   Segmented,
   SOLID_EXPLAINER,
 } from '../ui/components';
-import { SpeakerIcon } from '../ui/icons';
+import { HearButton } from '../ui/HearButton';
 import { ConfusableHints, FamilyList, lookupPath, MnemonicEditor } from '../ui/ItemExtras';
 
 type KindFilter = 'all' | ItemKind;
 type MasteryFilter = 'all' | MasteryLevel;
 
+/** Survives leaving Lookup to open an item, so coming back shows the same results. */
+const remembered: { query: string; kind: KindFilter; mastery: MasteryFilter } = { query: '', kind: 'all', mastery: 'all' };
+
 export function Dictionary() {
   const data = useAgencyData();
-  const [query, setQuery] = useState('');
-  const [kind, setKind] = useState<KindFilter>('all');
-  const [mastery, setMastery] = useState<MasteryFilter>('all');
+  const [query, setQueryState] = useState(remembered.query);
+  const [kind, setKindState] = useState<KindFilter>(remembered.kind);
+  const [mastery, setMasteryState] = useState<MasteryFilter>(remembered.mastery);
+  const setQuery = (v: string) => setQueryState((remembered.query = v));
+  const setKind = (v: KindFilter) => setKindState((remembered.kind = v));
+  const setMastery = (v: MasteryFilter) => setMasteryState((remembered.mastery = v));
 
   const results = useMemo(() => {
     if (!data) return [];
     const q = normalizeText(query);
     const qNum = normalizeNumber(query);
+    const typedKind: ItemKind | undefined = /\b(signal|sig)\b/i.test(query) ? 'signal' : /\bcode\b/i.test(query) ? 'code' : undefined;
+    const numberQuery = qNum && /^\d/.test(qNum);
     return data.deck.items.filter((i) => {
       if (kind !== 'all' && i.kind !== kind) return false;
+      if (numberQuery && typedKind && i.kind !== typedKind) return false;
       if (mastery !== 'all' && masteryLevel(i, data.cards) !== mastery) return false;
       if (!q) return true;
       const cat = data.deck.categoriesById.get(i.categoryId)!.name;
       return (
-        (qNum && /^\d/.test(qNum) && i.number.startsWith(qNum)) ||
+        (numberQuery && i.number.startsWith(qNum)) ||
         normalizeText(i.meaning).includes(q) ||
         normalizeText(cat).includes(q)
       );
@@ -76,6 +85,7 @@ export function Dictionary() {
       <Segmented
         value={mastery}
         onChange={setMastery}
+        compact
         options={[
           { value: 'all', label: 'Any' },
           ...MASTERY_LEVELS.map((level) => ({ value: level, label: <MasteryOption level={level} /> })),
@@ -118,24 +128,23 @@ export function DictionaryItem() {
     );
   }
   const label = agency.kindLabels[item.kind].singular;
+  const sideLevels = DIRECTIONS.map((d) => cardLevel(cards.get(cardId(item.id, d))));
+  const uneven = new Set(sideLevels).size > 1;
 
   return (
     <div className="flex flex-col gap-5">
-      <PageHeader title={`${label} ${item.number}`} back="/lookup" />
+      <PageHeader title={`${label} ${item.number}`} back="/lookup" historyBack />
       <Panel className="flex flex-col gap-4">
         <ItemImage item={item} agency={agency} show={settings.showImages} />
         <div className="flex items-start justify-between">
           <ItemNumber item={item} agency={agency} size="xl" />
-          {speechSupported() && (
-            <button
-              type="button"
-              aria-label="Hear it"
-              className="p-2 text-muted hover:text-ink"
-              onClick={() => void speak(`${label} ${speakableNumber(item.number)}. ${speakableMeaning(item.meaning)}`, settings.speechRate, settings.speaker)}
-            >
-              <SpeakerIcon size={22} />
-            </button>
-          )}
+          <HearButton
+            text={itemSpeech(item, label)}
+            settings={settings}
+            showLabel={false}
+            iconSize={22}
+            className="p-2 text-muted hover:text-ink"
+          />
         </div>
         <div>
           <p className="text-2xl leading-tight font-semibold text-ink">{item.meaning}</p>
@@ -166,15 +175,15 @@ export function DictionaryItem() {
           })}
         </ul>
         <p className="mt-2 text-xs text-muted">
-          The item is only as strong as its weaker side. That is why this can say Learning while one side still says New — you have started
-          it, but not both ways yet. {SOLID_EXPLAINER}
+          {uneven && 'The item is only as strong as its weaker side, so the badge follows the side you know less well. '}
+          {SOLID_EXPLAINER}
         </p>
       </Section>
-      {(deck.families.get(item.familyId)!.itemIds.length > 1 || item.confusableWith.length > 0) && (
+      {item.confusableWith.length > 0 && (
         <Section title="Related">
           <div className="flex flex-col gap-4">
             <FamilyList item={item} deck={deck} agency={agency} linked />
-            <ConfusableHints item={item} deck={deck} agency={agency} linked />
+            <ConfusableHints item={item} deck={deck} agency={agency} linked skipFamily />
           </div>
         </Section>
       )}

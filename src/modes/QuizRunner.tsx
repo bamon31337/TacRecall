@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
-import { promptSpeech, speak, speakRadio, speechSupported, stopSpeaking } from '../audio/speech';
+import { itemSpeech, playSound, promptSpeech, speechSupported, stopSpeaking } from '../audio/speech';
 import type { Item } from '../data/types';
 import { hasCrossKindTwin, parseCardId } from '../data/types';
 import { gradeMeaning, gradeNumber } from '../srs/grading';
@@ -9,7 +9,8 @@ import { chooseFormat, ratingFor } from '../srs/scheduler';
 import type { CardRecord, Outcome, StudyMode } from '../srs/types';
 import type { AgencyData } from '../state/hooks';
 import { recordAnswer } from '../state/progress';
-import { Button, CategoryTag, inputCls, ItemImage, ItemNumber, KindBadge } from '../ui/components';
+import { Button, CategoryTag, inputCls, ItemImage, ItemNumber, KindBadge, reveal } from '../ui/components';
+import { HearButton } from '../ui/HearButton';
 import { RadioIcon, SpeakerIcon } from '../ui/icons';
 import { ConfusableHints, MnemonicEditor } from '../ui/ItemExtras';
 
@@ -38,6 +39,7 @@ export function addResult(s: SessionSummary, r: QuestionResult): void {
 }
 
 export interface AnswerEvent {
+  itemId: string;
   correct: boolean;
   timedOut: boolean;
 }
@@ -118,9 +120,9 @@ export function QuizRunner({
     if (!question) return;
     const text = promptSpeech(question.item, question.direction, agency.kindLabels[question.item.kind].singular);
     const rate = (audio?.rate ?? 1) * settings.speechRate;
-    if (audio?.channel === 'radio') await speakRadio(text, rate, settings.speaker);
-    else await speak(text, rate, settings.speaker);
-  }, [question, agency, audio, settings.speechRate, settings.speaker]);
+    // A radio round picks its own channel. Everywhere else, Hear it uses Settings.
+    await playSound(text, { sound: audio?.channel ?? settings.sound, rate, speaker: settings.speaker });
+  }, [question, agency, audio, settings.sound, settings.speechRate, settings.speaker]);
 
   useEffect(() => {
     if (!question) return;
@@ -186,7 +188,7 @@ export function QuizRunner({
       if (!question || pending || stopped) return;
       const p: Pending = { outcome, given, ms: performance.now() - shownAt.current, timedOut };
       setPending(p);
-      onAnswer?.({ correct: outcome !== 'wrong', timedOut });
+      onAnswer?.({ itemId: question.item.id, correct: outcome !== 'wrong', timedOut });
       if (speed) setTimeout(() => void advance(p, false), outcome === 'wrong' ? 1400 : 450);
     },
     [question, pending, stopped, onAnswer, speed, advance],
@@ -220,9 +222,7 @@ export function QuizRunner({
       {!speed && (
         <div className="flex items-center justify-between font-mono text-xs text-muted">
           <span>{queue.length} to go</span>
-          <span>
-            {summary.current.correct}/{summary.current.answered} correct
-          </span>
+          <span>{summary.current.answered > 0 ? `${summary.current.correct}/${summary.current.answered} correct` : ''}</span>
         </div>
       )}
 
@@ -378,14 +378,14 @@ function Feedback({
   const boxRef = useRef<HTMLDivElement>(null);
   useEffect(() => {
     continueRef.current?.focus({ preventScroll: true });
-    boxRef.current?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+    reveal(continueRef.current);
   }, []);
   const hasImage = settings.showImages && !!agency.imageFor(item);
 
   return (
     <div ref={boxRef} className={`flex scroll-mt-4 flex-col gap-3 rounded-md border-l-4 bg-surface p-4 ${wrong ? 'border-bad' : 'border-good'}`}>
       <p className={`text-lg font-bold ${wrong ? 'text-bad' : 'text-good'}`}>
-        {wrong ? 'Not quite' : pending.outcome === 'close' || overridden ? 'Close enough' : 'Correct'}
+        {wrong ? 'Not quite' : overridden ? 'Marked right' : pending.outcome === 'close' ? 'Close enough' : 'Correct'}
       </p>
       {question.format === 'typed' && pending.given && pending.outcome !== 'correct' && (
         <p className="text-sm text-muted">
@@ -400,10 +400,11 @@ function Feedback({
           <CategoryTag item={item} deck={deck} />
         </div>
       </div>
+      <HearButton text={itemSpeech(item, agency.kindLabels[item.kind].singular)} settings={settings} />
       <div className="flex gap-2">
-        {question.format === 'typed' && pending.outcome === 'wrong' && pending.given && !overridden && (
+        {pending.outcome === 'wrong' && pending.given && !overridden && (
           <Button variant="secondary" onClick={onOverride} className="flex-1">
-            I was right
+            {question.format === 'choice' ? 'I mis-tapped' : 'I was right'}
           </Button>
         )}
         <Button ref={continueRef} onClick={onContinue} disabled={busy} className="flex-1">

@@ -1,12 +1,11 @@
 import { useEffect, useRef, useState, type ReactNode } from 'react';
 import { AGENCIES, getAgency, getDeck } from '../agencies/registry';
-import { unlockAudio } from '../audio/radio';
-import { speak, speakRadio, speechSupported, unlockSpeech } from '../audio/speech';
+import { playSound, speechSupported } from '../audio/speech';
 import { deleteAllData, exportData, importData, parseBackup, saveBackupFile } from '../state/backup';
 import { useSettings } from '../state/hooks';
-import { updateSettings, type AnswerPreference, type Speaker, type ThemePreference } from '../state/settings';
+import { updateSettings, type AnswerPreference, type Sound, type Speaker, type ThemePreference } from '../state/settings';
 import { isIos, isStandalone, isStoragePersisted, requestPersistentStorage } from '../state/storage';
-import { Button, inputCls, Loading, PageHeader, Panel, Section, Segmented, Switch } from '../ui/components';
+import { Button, inputCls, Loading, PageHeader, Panel, reveal, Section, Segmented, Switch } from '../ui/components';
 import { DisplayOptions } from '../ui/ItemExtras';
 
 function Field({ label, hint, children }: { label: string; hint?: string; children: ReactNode }) {
@@ -33,6 +32,11 @@ export function SettingsPage() {
   const [radioNote, setRadioNote] = useState<string | null>(null);
   const [confirmDelete, setConfirmDelete] = useState(false);
   const fileRef = useRef<HTMLInputElement>(null);
+  const confirmRef = useRef<HTMLDivElement>(null);
+
+  useEffect(() => {
+    if (confirmDelete) reveal(confirmRef.current);
+  }, [confirmDelete]);
 
   useEffect(() => {
     void isStoragePersisted().then(setPersisted);
@@ -49,7 +53,7 @@ export function SettingsPage() {
       const backup = parseBackup(await file.text());
       if (!window.confirm('Replace all progress on this device with this backup?')) return;
       await importData(backup);
-      setMessage(`Restored backup from ${backup.exportedAt.slice(0, 10)}.`);
+      setMessage(`Restored backup from ${new Date(backup.exportedAt).toLocaleDateString()}.`);
     } catch (e) {
       setMessage((e as Error).message);
     }
@@ -169,6 +173,21 @@ export function SettingsPage() {
               onChange={(v) => void updateSettings({ speakPrompts: v })}
             />
             <div>
+              <span className="mb-1 block text-[15px] text-ink">How it sounds</span>
+              <Segmented
+                value={settings.sound}
+                onChange={(v: Sound) => void updateSettings({ sound: v })}
+                options={[
+                  { value: 'clear', label: 'Clear' },
+                  { value: 'radio', label: 'Radio' },
+                ]}
+              />
+              <span className="mt-1 block text-xs text-muted">
+                Hear it uses this in learning, review, tests, flashcards, and lookup. Clear is this phone&apos;s voice. Radio is a dispatcher
+                through a handheld speaker. It downloads once (about 30 MB) and then stays on this phone.
+              </span>
+            </div>
+            <div>
               <span className="mb-1 block text-[15px] text-ink">Speaker</span>
               <Segmented
                 value={settings.speaker}
@@ -179,7 +198,7 @@ export function SettingsPage() {
                 ]}
               />
               <span className="mt-1 block text-xs text-muted">
-                Clear speech uses this phone&apos;s voice. Radio uses a dispatcher voice of the same gender, through a handheld speaker. It downloads once (about 30 MB) and then stays on this phone.
+                Clear uses a voice of that gender on this phone. Radio uses Luna or Bruno.
               </span>
             </div>
             <Field label="Voice speed">
@@ -189,32 +208,20 @@ export function SettingsPage() {
                 <option value={1.2}>Fast</option>
               </select>
             </Field>
-            <div className="flex gap-2">
-              <Button
-                variant="secondary"
-                className="flex-1"
-                onClick={() => {
-                  unlockSpeech();
-                  void speak('Signal 33. In service.', settings.speechRate, settings.speaker);
-                }}
-              >
-                Test clear
-              </Button>
-              <Button
-                variant="secondary"
-                className="flex-1"
-                onClick={() => {
-                  unlockSpeech();
-                  unlockAudio();
-                  setRadioNote('Getting the radio voice ready…');
-                  void speakRadio('Signal 33. In service.', settings.speechRate, settings.speaker).then((heard) =>
-                    setRadioNote(heard === 'radio' ? null : 'The radio voice did not load, so that was the clear voice.'),
-                  );
-                }}
-              >
-                Test radio
-              </Button>
-            </div>
+            <Button
+              variant="secondary"
+              onClick={() => {
+                const sound = settings.sound;
+                setRadioNote(sound === 'radio' ? 'Getting the radio voice ready…' : null);
+                void playSound('Signal 33. In service.', {
+                  sound,
+                  rate: settings.speechRate,
+                  speaker: settings.speaker,
+                }).then((heard) => setRadioNote(sound === 'radio' && heard === 'clear' ? 'The radio voice did not load, so that was the clear voice.' : null));
+              }}
+            >
+              Hear a sample
+            </Button>
             {radioNote && <p className="text-sm text-muted">{radioNote}</p>}
           </Panel>
         </Section>
@@ -241,7 +248,14 @@ export function SettingsPage() {
             )}
           </p>
           <div className="grid grid-cols-2 gap-2">
-            <Button variant="secondary" onClick={() => void exportData().then(saveBackupFile)}>
+            <Button
+              variant="secondary"
+              onClick={() =>
+                void exportData()
+                  .then(saveBackupFile)
+                  .then((saved) => saved && setMessage('Backup exported.'))
+              }
+            >
               Export backup
             </Button>
             <Button variant="secondary" onClick={() => fileRef.current?.click()}>
@@ -262,7 +276,7 @@ export function SettingsPage() {
           {message && <p className="text-sm text-ink">{message}</p>}
 
           {confirmDelete ? (
-            <div className="rounded-md border border-bad bg-bad-soft p-3">
+            <div ref={confirmRef} className="scroll-mb-2 rounded-md border border-bad bg-bad-soft p-3">
               <p className="text-sm text-ink">
                 This permanently erases all progress, memory hooks, and settings on this device. Export a backup first if you might want it
                 later.

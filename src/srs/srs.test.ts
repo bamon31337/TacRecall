@@ -3,12 +3,12 @@ import { Rating, State } from 'ts-fsrs';
 import { getDeck } from '../agencies/registry';
 import { gradeMeaning, gradeNumber } from './grading';
 import { buildQuestion, pickDistractors } from './questions';
-import { interleave, nextChunk, requeue } from './queue';
+import { comesBackSoon, interleave, nextChunk, requeue } from './queue';
 import { chooseFormat, clampDueToExam, newFsrsCard, parseExamDate, ratingFor, schedule, targetRetention } from './scheduler';
 import { cardLevel, isSolid, masteryBreakdown, masteryLevel, reviewForecast, solidCount, studyStreak } from './stats';
 import type { CardRecord, ReviewRecord } from './types';
 import { buildTestQueue, decodeSpec, describeScope, describeTest, encodeSpec, FULL_TEST, inferScope, matchGroups, sanitizeSpec, type TestSpec } from './practice';
-import { buildExam, examScore, gradeExamAnswer } from './exam';
+import { buildExam, examScore, gradeExamAnswer, restoreExam, saveableExam } from './exam';
 import { bssa } from '../agencies/bssa';
 import { cardId, parseCardId } from '../data/types';
 
@@ -37,6 +37,11 @@ describe('gradeMeaning', () => {
   it('applies simple synonyms', () => {
     expect(gradeMeaning('Return to headquarters', 'Return to HQ')).toBe('correct');
     expect(gradeMeaning('property damage hit and run', 'Property damage hit-skip')).toBe('correct');
+    expect(gradeMeaning('dead on arrival', 'DOA')).toBe('correct');
+    expect(gradeMeaning('canine unit', 'K9 unit')).toBe('correct');
+    expect(gradeMeaning('K-9 unit', 'K9 unit')).toBe('correct');
+    expect(gradeMeaning('hazardous materials incident', 'Hazmat incident')).toBe('correct');
+    expect(gradeMeaning('evidence tech', 'Evidence technician')).toBe('correct');
   });
 
   it('rejects empty answers', () => {
@@ -190,12 +195,28 @@ describe('stats', () => {
     const now = new Date(2026, 9, 7, 12);
     const card = (due: Date) => ({ fsrs: { ...newFsrsCard(now), due } }) as CardRecord;
     const f = reviewForecast(
-      [card(new Date(2026, 9, 7, 11)), card(new Date(2026, 9, 7, 12, 10)), card(new Date(2026, 9, 7, 18)), card(new Date(2026, 9, 9))],
+      [
+        card(new Date(2026, 9, 7, 11)),
+        card(new Date(2026, 9, 7, 12, 1)),
+        card(new Date(2026, 9, 7, 12, 10)),
+        card(new Date(2026, 9, 7, 18)),
+        card(new Date(2026, 9, 9)),
+      ],
       now,
     );
     expect(f.readyNow).toBe(2);
-    expect(f.laterToday).toBe(1);
-    expect(f.nextAt).toEqual(new Date(2026, 9, 7, 18));
+    expect(f.laterToday).toBe(2);
+    expect(f.nextAt).toEqual(new Date(2026, 9, 7, 12, 10));
+  });
+
+  it('brings a miss back in the same sitting and leaves a correct first answer for later today', () => {
+    const now = new Date(2026, 9, 7, 12);
+    const asCard = (fsrs: CardRecord['fsrs']) => ({ fsrs }) as CardRecord;
+    const good = asCard(schedule(newFsrsCard(now), Rating.Good, now, null).card);
+    const again = asCard(schedule(newFsrsCard(now), Rating.Again, now, null).card);
+    expect(comesBackSoon(again, now)).toBe(true);
+    expect(comesBackSoon(good, now)).toBe(false);
+    expect(reviewForecast([good], now)).toMatchObject({ readyNow: 0, laterToday: 1 });
   });
 
   it('requires both directions before an item is familiar or strong', () => {
@@ -319,6 +340,17 @@ describe('practice tests', () => {
     expect(new Set(q.map((x) => x.item.id)).size).toBe(deck.items.length);
     expect(q.every((x) => x.direction === 'forward' && x.cardId === cardId(x.item.id, 'forward'))).toBe(true);
     expect(new Set(buildExam(deck, 'mixed').map((x) => x.direction)).size).toBe(2);
+  });
+
+  it('saves and restores an exam in progress', () => {
+    const questions = buildExam(deck, 'mixed');
+    const answers = questions.slice(0, 3).map((q) => ({ ...q, given: 'x', outcome: gradeExamAnswer(q, 'x') }));
+    const restored = restoreExam(deck, JSON.parse(JSON.stringify(saveableExam(questions, answers))));
+    expect(restored?.questions.map((q) => q.cardId)).toEqual(questions.map((q) => q.cardId));
+    expect(restored?.answers.map((a) => [a.cardId, a.given, a.outcome])).toEqual(answers.map((a) => [a.cardId, 'x', a.outcome]));
+    // Fully answered, or out of step with the deck: nothing to resume.
+    expect(restoreExam(deck, saveableExam(questions, questions.map((q) => ({ ...q, given: '', outcome: 'wrong' as const }))))).toBeNull();
+    expect(restoreExam(deck, { cardIds: ['bssa:signal:999:forward'], answers: [] })).toBeNull();
   });
 
   it('scores the exam with typos accepted and learner overrides', () => {
