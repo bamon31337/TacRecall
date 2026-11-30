@@ -1,6 +1,6 @@
 # TacRecall: Plan of Action
 
-Reference design for the app. The living state of the project (current phase, decisions, session history) is tracked in [PROJECT_STATUS.md](PROJECT_STATUS.md).
+> **Frozen: the original design from October 2026.** The app has moved on (for example: no confusables drill, Drills became Test, Learn has no category picker). For how the app works today, read [HOW_IT_WORKS.md](HOW_IT_WORKS.md); for decisions, [PROJECT_STATUS.md](PROJECT_STATUS.md) and [HISTORY.md](HISTORY.md). Where they disagree with this file, they win. Don't update this file.
 
 ## 1. Scope
 - Users: one learner, possibly shared with a few classmates. No accounts and no backend.
